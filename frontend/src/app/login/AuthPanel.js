@@ -7,7 +7,7 @@ import {
   Check, Clock, Eye, EyeOff, IdCard, ImageUp, Lock, Mail, MapPin, Phone, ShieldAlert, ShieldCheck, Sprout, User,
 } from "lucide-react";
 import OtpStep from "@/components/OtpStep";
-import { DEMO_USERS, signIn } from "@/lib/session";
+import { DEMO_USERS, signIn, useSession } from "@/lib/session";
 import { DISTRICTS } from "@/lib/mockData";
 import {
   CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, normalizePhone, passwordChecks, passwordScore,
@@ -40,6 +40,19 @@ export default function AuthPanel() {
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
   const [step, setStep] = useState("form"); // form | otp | success | pending
   const [pendingUser, setPendingUser] = useState(null);
+  const session = useSession();
+
+  // Next keeps this page's state alive in the client router cache. After the
+  // user logs out and comes back, reset the old "Welcome" screen to the form.
+  if (step === "success" && session === null) {
+    setStep("form");
+    setPendingUser(null);
+  }
+
+  // Someone already signed in has no reason to be on /login.
+  useEffect(() => {
+    if (session && step !== "success") router.replace("/farmer");
+  }, [session, step, router]);
 
   function switchMode(m) {
     setMode(m);

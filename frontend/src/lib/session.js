@@ -49,7 +49,19 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
+// True after the user clicked Logout, so protected pages don't also redirect
+// to /login while the navbar is already taking them to the home page.
+let loggedOutByUser = false;
+// Returns true once right after Logout, then resets, so later visits to a
+// protected page while signed out still redirect to /login.
+export function consumeUserLogout() {
+  const v = loggedOutByUser;
+  loggedOutByUser = false;
+  return v;
+}
+
 export function signIn(user) {
+  loggedOutByUser = false;
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ name: user.name, role: user.role, district: user.district }));
   } catch {}
@@ -57,6 +69,7 @@ export function signIn(user) {
 }
 
 export function signOut() {
+  loggedOutByUser = true;
   try {
     sessionStorage.removeItem(KEY);
   } catch {}

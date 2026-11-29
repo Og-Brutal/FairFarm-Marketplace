@@ -6,7 +6,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Countdown from "@/components/Countdown";
 import AddListingModal from "./AddListingModal";
-import { useSession } from "@/lib/session";
+import { consumeUserLogout, useSession } from "@/lib/session";
 import { clockStart, useClock } from "@/lib/useClock";
 import { REFERENCE_PRICES, SEED_LISTINGS } from "@/lib/mockData";
 
@@ -45,8 +45,10 @@ export default function FarmerDashboard() {
 
   // Route guard (UX only — the API will enforce access in Phase 2)
   useEffect(() => {
-    if (session === null) router.replace("/login");
-    else if (session && session.role !== "farmer") router.replace("/");
+    if (session === null) {
+      // after Logout the navbar already sends the user home
+      if (!consumeUserLogout()) router.replace("/login");
+    } else if (session && session.role !== "farmer") router.replace("/");
   }, [session, router]);
 
   const visible = useMemo(() => {
