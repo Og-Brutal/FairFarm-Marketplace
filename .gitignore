@@ -54,3 +54,5 @@ __pycache__/
 # Backend runtime files
 backend/uploads/
 backend/.env
+
+*.db.bak*

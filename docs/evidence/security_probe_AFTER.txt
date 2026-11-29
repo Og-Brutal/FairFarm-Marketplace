@@ -1,0 +1,27 @@
+FairFarm security probe against http://127.0.0.1:8000 — 2026-11-29 15:41
+
+Area     | Test                                           | Expected                   | Actual                 | Res 
+----------+------------------------------------------------+----------------------------+------------------------+------
+AuthN    | Protected API without login                    | 401                        | 401                    | PASS
+AuthN    | Modified JWT signature                         | 401                        | 401                    | PASS
+AuthZ    | Farmer calls officer-only route                | 403                        | 403                    | PASS
+AuthZ    | Farmer publishes official price                | 403                        | 403                    | PASS
+AuthZ    | Other farmer opens listing id 1 (IDOR)         | 404                        | 404                    | PASS
+AuthZ    | Other farmer cancels listing id 1 (IDOR)       | 404                        | 404                    | PASS
+Session  | Old token reused after logout                  | 401                        | 401                    | PASS
+Input    | Empty listing form                             | 422                        | 422                    | PASS
+Input    | 5000-character description                     | 422                        | 422                    | PASS
+XSS      | Script/HTML in description                     | stored as plain text (JSON | 201                    | PASS
+SQLi     | SQL injection in login                         | 401/422, no login          | 422                    | PASS
+SQLi     | SQL injection in price filter                  | 200 []                     | 200 0 rows             | PASS
+Upload   | Unsupported file type (.php)                   | 422                        | 422                    | PASS
+Upload   | Fake .jpg (not an image)                       | 422                        | 422                    | PASS
+Upload   | Oversized file (>2 MB)                         | 422/413                    | 422                    | PASS
+Privacy  | GPS location in uploaded photo                 | stripped                   | stripped               | PASS
+Exposure | Own profile response                           | only masked phone/CNIC     | masked only            | PASS
+Exposure | Login response fields                          | no account data            | none                   | PASS
+Brute fo | 6th wrong password via phone after 5 via email | 429 locked                 | 429                    | PASS
+
+19 passed, 0 failed
+
+Note: the brute-force probe locks the officer account for 60 seconds.
