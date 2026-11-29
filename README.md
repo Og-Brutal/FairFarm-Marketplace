@@ -31,7 +31,11 @@ docs/       Phase notes
 - [x] **Phase 3**: two backend modules.
   - **Crop Listings**: create with photo, sealed bid counts, cancel, ownership checks.
   - **Price Transparency**: officer price board, append-only history, live landing-page prices.
-- [ ] Phase 4: Security hardening, failure handling, more tests
+- [x] **Phase 4**: security hardening and failure handling.
+  - CSP and security headers, Origin check against CSRF, request size limit.
+  - Logout wipes all in-memory state; an expired session sends the user back to login.
+  - Common-password block plus a Weak/Moderate/Strong meter.
+  - Outage banner when the backend is down, with graceful fallbacks.
 
 ## Run it locally
 
@@ -98,7 +102,17 @@ cd backend && .venv/bin/python -m pytest -q
 - Roles are checked on the server from the database (`require_role`). A farmer calling officer routes gets 403. Public registration can only create farmers.
 - Every input is validated on the server (Pydantic, unknown fields rejected). All queries go through the ORM with bound parameters. Errors never include stack traces or echo the input back.
 - Uploads: extension allow-list, 2 MB limit, a check that the file really is an image (Pillow), and random file names. CNIC images can only be opened by an officer.
-- Security headers: `nosniff`, `X-Frame-Options: DENY`, `no-referrer`, `no-store`.
+- Security headers:
+  - Pages (Next.js) get a Content-Security-Policy, `X-Frame-Options: DENY`, `nosniff`, a `Referrer-Policy` and a `Permissions-Policy`. HSTS is added in production, and `X-Powered-By` is removed.
+  - The API sends `default-src 'none'`, `no-store`, `nosniff` and `DENY`.
+- CSRF defence in depth: on top of the SameSite=Strict cookie, the API rejects POST/PUT/PATCH/DELETE from an `Origin` or `Referer` that is not in `ALLOWED_ORIGINS`.
+- Requests larger than 3 MB are refused with 413 before they are processed.
+- Logout clears the cookie on the server, then fully reloads `/login`. This throws away all in-memory UI state, so nothing from one user's session is left for the next person.
+- A 401 from any protected call (expired 30-minute token) signs the user out of the UI.
+- Passwords: at least 10 characters, mixed case, a number and a symbol, and not on the common-password list. This is checked on both client and server, and the form shows a Weak/Moderate/Strong label.
+- Failure handling:
+  - If the backend is unreachable, the app shows a banner and checks `/health` every 10 s; the banner disappears on its own once the backend is back.
+  - Public pages stay usable with fallback states. Only signed-in features stop working.
 - Audit log for register, login, failed login, verify/reject, CNIC views, listing create/cancel and price publish.
 - Append-only data: SQLite triggers reject any `UPDATE`/`DELETE` on `price_entries` and `audit_log`.
 - Sealed bids: amounts never leave the server before the listing deadline; only the count does.
