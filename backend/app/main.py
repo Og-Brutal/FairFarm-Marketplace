@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import get_settings
 from . import db as dbmod
 from .db import Base, install_triggers
-from .routers import auth, listings, prices, users
+from .routers import auth, listings, market, prices, users
 from .seed import seed
 
 log = logging.getLogger("fairfarm")
@@ -38,7 +38,7 @@ app = FastAPI(
 )
 
 
-UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}  # all state-changing verbs
 DOCS_PATHS = ("/docs", "/openapi.json")
 
 
@@ -111,3 +111,4 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(listings.router)
 app.include_router(prices.router)
+app.include_router(market.router)

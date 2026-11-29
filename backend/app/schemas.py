@@ -44,11 +44,19 @@ class Strict(BaseModel):
 
 
 class RegisterIn(Strict):
+    role: Str = "farmer"
     name: Str
     phone: Str
     cnic: Str
     district: Str
     password: str
+
+    @field_validator("role")
+    @classmethod
+    def _role(cls, v):
+        if v not in ("farmer", "buyer"):  # officers are never created through public sign-up
+            raise ValueError("You can register as a farmer or a buyer.")
+        return v
 
     @field_validator("name")
     @classmethod
@@ -132,10 +140,11 @@ class ProfileOut(MeOut):
     cnic_masked: str
 
 
-class FarmerAdminOut(BaseModel):
-    """Full farmer record — returned only to market officers."""
+class UserAdminOut(BaseModel):
+    """Full farmer/buyer record — returned only to market officers."""
 
     id: int
+    role: str
     name: str
     phone: str
     cnic: str
@@ -245,12 +254,118 @@ class ListingOut(BaseModel):
     district: str
     description: str
     has_photo: bool
-    status: str  # OPEN | CANCELLED | SOLD
+    status: str  # OPEN | SOLD | EXPIRED | CANCELLED
     ends_at: datetime
     created_at: datetime
     bid_count: int
     # only filled in after the deadline (sealed until then)
     highest_bid: int | None = None
+    # revealed to the farmer only once the listing is SOLD (contact after the deal)
+    winner: "PartyContact | None" = None
+
+
+class PartyContact(BaseModel):
+    name: str
+    phone: str
+    district: str
+
+
+class ListingEditIn(Strict):
+    """Fields a farmer may change while the listing is open and has no bids."""
+
+    quantity: int | None = None
+    min_price: int | None = None
+    grade: Str | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=DESC_MAX)] | None = None
+
+    @field_validator("quantity")
+    @classmethod
+    def _qty(cls, v):
+        if v is not None and not 1 <= v <= 100_000:
+            raise ValueError("Quantity must be between 1 and 100,000.")
+        return v
+
+    @field_validator("min_price")
+    @classmethod
+    def _price(cls, v):
+        if v is not None and not 1 <= v <= 10_000_000:
+            raise ValueError("Minimum price must be between 1 and 10,000,000.")
+        return v
+
+    @field_validator("grade")
+    @classmethod
+    def _grade(cls, v):
+        if v is not None and v not in GRADES:
+            raise ValueError("Grade must be A, B or C.")
+        return v
+
+    @field_validator("description")
+    @classmethod
+    def _desc(cls, v):
+        return None if v is None else "".join(ch for ch in v if ch == "\n" or ch >= " ")
+
+
+# ---------------- Marketplace / sealed bidding ----------------
+
+
+class MarketListingOut(BaseModel):
+    """What a buyer sees: no farmer identity or contact, no other bids."""
+
+    id: int
+    crop: str
+    quantity: int
+    unit: str
+    grade: str
+    min_price: int
+    district: str
+    description: str
+    has_photo: bool
+    ends_at: datetime
+    bid_count: int
+    my_bid: int | None = None
+
+
+class BidIn(Strict):
+    amount: int
+
+    @field_validator("amount")
+    @classmethod
+    def _amount(cls, v):
+        if not 1 <= v <= 10_000_000:
+            raise ValueError("Bid must be between 1 and 10,000,000 rupees.")
+        return v
+
+
+class MyBidOut(BaseModel):
+    listing_id: int
+    crop: str
+    quantity: int
+    unit: str
+    district: str
+    min_price: int
+    ends_at: datetime
+    amount: int
+    updated_at: datetime
+    outcome: str  # SEALED | WON | LOST | CANCELLED
+    # only for the winner, after the deadline: who to contact for delivery
+    farmer: PartyContact | None = None
+
+
+class OfficerListingOut(BaseModel):
+    """Monitoring view for officers. Bid amounts stay sealed until the deadline."""
+
+    id: int
+    farmer_name: str
+    crop: str
+    quantity: int
+    unit: str
+    min_price: int
+    district: str
+    status: str
+    ends_at: datetime
+    created_at: datetime
+    bid_count: int
+    winning_bid: int | None = None
 
 
 # ---------------- Price transparency ----------------
@@ -306,3 +421,6 @@ class LatestPriceOut(BaseModel):
     change_pct: float | None
     districts: int
     updated_at: datetime
+
+
+ListingOut.model_rebuild()
