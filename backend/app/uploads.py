@@ -1,14 +1,16 @@
-"""Safe image upload handling: extension + size + real-image check, random file names."""
+"""Safe image upload handling: extension + size + real-image check, metadata stripping, random names."""
 
 import io
 import secrets
+import warnings
 from pathlib import Path
 
-from fastapi import HTTPException, UploadFile, status
-from PIL import Image, UnidentifiedImageError
+from fastapi import HTTPException, UploadFile
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 UPLOAD_DIR = Path(__file__).resolve().parents[1] / "uploads"
 MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_PIXELS = 25_000_000  # refuse "decompression bomb" images (tiny file, enormous canvas)
 ALLOWED = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
 
 
@@ -16,8 +18,24 @@ def _reject(msg: str):
     raise HTTPException(422, msg)
 
 
+def _clean_copy(data: bytes, fmt: str) -> bytes:
+    """Re-encode the image from its pixels only.
+
+    Phone photos carry EXIF metadata — GPS coordinates of the farm, device model,
+    time taken. Writing a fresh file from the pixel data drops all of it, and also
+    discards anything hidden after the image data (polyglot files)."""
+    with Image.open(io.BytesIO(data)) as img:
+        img = ImageOps.exif_transpose(img)  # keep the visible orientation before dropping EXIF
+        if fmt == "JPEG" and img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        out = io.BytesIO()
+        save_kwargs = {"JPEG": {"quality": 88, "optimize": True}, "PNG": {"optimize": True}, "WEBP": {"quality": 88}}[fmt]
+        img.save(out, fmt, **save_kwargs)  # no exif=/icc_profile= passed, so no metadata is written
+        return out.getvalue()
+
+
 async def save_image(file: UploadFile, subdir: str) -> str:
-    """Validate and store an uploaded image. Returns the stored file name (never the user's name)."""
+    """Validate, clean and store an uploaded image. Returns the stored file name (never the user's name)."""
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED:
         _reject("Only JPG, PNG or WebP images are allowed.")
@@ -30,10 +48,17 @@ async def save_image(file: UploadFile, subdir: str) -> str:
 
     # The extension can be faked, so check the bytes really are that image type.
     try:
-        with Image.open(io.BytesIO(data)) as img:
-            fmt = img.format
-            img.verify()
-    except (UnidentifiedImageError, OSError, SyntaxError):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as img:
+                fmt = img.format
+                if img.width * img.height > MAX_PIXELS:
+                    _reject("Image dimensions are too large.")
+                img.verify()
+            cleaned = _clean_copy(data, fmt) if fmt in ALLOWED.values() else None
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         _reject("The file is not a valid image.")
     if fmt != ALLOWED[ext]:
         _reject("The file content does not match its extension.")
@@ -41,7 +66,7 @@ async def save_image(file: UploadFile, subdir: str) -> str:
     folder = UPLOAD_DIR / subdir
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{secrets.token_hex(16)}{'.jpg' if ext == '.jpeg' else ext}"
-    (folder / name).write_bytes(data)
+    (folder / name).write_bytes(cleaned)
     return name
 
 

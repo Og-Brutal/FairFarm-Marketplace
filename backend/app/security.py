@@ -44,6 +44,7 @@ def create_access_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
         "role": user.role,
+        "ver": user.token_version or 0,
         "iat": now,
         "exp": now + timedelta(minutes=s.jwt_minutes),
     }
@@ -53,7 +54,7 @@ def create_access_token(user: User) -> str:
 _UNAUTHORIZED = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
 
-def _token_from_request(request: Request) -> str | None:
+def token_from_request(request: Request) -> str | None:
     s = get_settings()
     token = request.cookies.get(s.cookie_name)
     if token:
@@ -65,19 +66,26 @@ def _token_from_request(request: Request) -> str | None:
     return None
 
 
-def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    s = get_settings()
-    token = _token_from_request(request)
+def user_from_token(token: str | None, db: Session) -> User | None:
+    """Return the user for a valid, unrevoked token, else None."""
     if not token:
-        raise _UNAUTHORIZED
+        return None
+    s = get_settings()
     try:
         # algorithms is pinned, so "alg: none" or a swapped algorithm is rejected
-        payload = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm], options={"require": ["exp", "sub"]})
-        user_id = int(payload["sub"])
-    except (jwt.PyJWTError, ValueError, KeyError):
-        raise _UNAUTHORIZED
+        payload = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm], options={"require": ["exp", "sub", "ver"]})
+        user_id, version = int(payload["sub"]), int(payload["ver"])
+    except (jwt.PyJWTError, ValueError, KeyError, TypeError):
+        return None
     user = db.get(User, user_id)
-    if user is None or user.status == "REJECTED":
+    if user is None or user.status == "REJECTED" or version != (user.token_version or 0):
+        return None
+    return user
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    user = user_from_token(token_from_request(request), db)
+    if user is None:
         raise _UNAUTHORIZED
     return user
 

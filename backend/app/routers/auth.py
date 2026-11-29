@@ -3,7 +3,7 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy import or_, select
@@ -16,7 +16,10 @@ from ..schemas import (
     ChallengeOut, DemoAccount, LoginIn, MeOut, RegisterIn, ResendIn, VerifyOtpIn, VerifyResult, mask_phone,
 )
 from ..uploads import save_image
-from ..security import audit, create_access_token, get_current_user, hash_otp, hash_password, otp_matches, verify_password
+from ..security import (
+    audit, create_access_token, get_current_user, hash_otp, hash_password, otp_matches, token_from_request,
+    user_from_token, verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -56,6 +59,7 @@ def _issue_challenge(db: Session, user: User, purpose: str) -> ChallengeOut:
 
 @router.post("/register", response_model=ChallengeOut, status_code=status.HTTP_201_CREATED)
 async def register(
+    role: str = Form("farmer", max_length=20),
     name: str = Form(..., max_length=60),
     phone: str = Form(..., max_length=20),
     cnic: str = Form(..., max_length=20),
@@ -65,16 +69,16 @@ async def register(
     db: Session = Depends(get_db),
 ):
     try:
-        body = RegisterIn(name=name, phone=phone, cnic=cnic, district=district, password=password)
+        body = RegisterIn(role=role, name=name, phone=phone, cnic=cnic, district=district, password=password)
     except ValidationError as e:
         raise RequestValidationError([{**err, "loc": ("body", *err["loc"])} for err in e.errors()])
     exists = db.scalar(select(User.id).where(or_(User.phone == body.phone, User.cnic == body.cnic)))
     if exists:
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this phone number or CNIC already exists.")
-    # Role is fixed server-side: public registration can only ever create a farmer.
+    # Public sign-up can only create farmers or buyers (validated above) — never officers.
     user = User(
         name=body.name, phone=body.phone, cnic=body.cnic, district=body.district,
-        role="farmer", status="PENDING_VERIFICATION", password_hash=hash_password(body.password),
+        role=body.role, status="PENDING_VERIFICATION", password_hash=hash_password(body.password),
         cnic_photo=await save_image(cnic_photo, "cnic"),
     )
     db.add(user)
@@ -88,13 +92,15 @@ async def register(
 @router.post("/login", response_model=ChallengeOut)
 def login(body: LoginIn, db: Session = Depends(get_db)):
     s = get_settings()
-    throttle = db.get(LoginThrottle, body.identifier) or LoginThrottle(identifier=body.identifier, failures=0)
+    user = db.scalar(select(User).where(or_(User.email == body.identifier, User.phone == body.identifier)))
+    # Count failures per ACCOUNT, so switching between email and phone can't reset the limit.
+    key = f"user:{user.id}" if user else f"id:{body.identifier}"
+    throttle = db.get(LoginThrottle, key) or LoginThrottle(identifier=key, failures=0)
     locked_until = _aware(throttle.locked_until)
     if locked_until and locked_until > _now():
         wait = int((locked_until - _now()).total_seconds()) + 1
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"Too many failed attempts. Try again in {wait} seconds.")
 
-    user = db.scalar(select(User).where(or_(User.email == body.identifier, User.phone == body.identifier)))
     ok = verify_password(body.password, user.password_hash if user else None)
 
     if not ok or user.status == "REJECTED":
@@ -107,8 +113,8 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC_LOGIN_ERROR)
 
-    if db.get(LoginThrottle, body.identifier):
-        db.delete(db.get(LoginThrottle, body.identifier))
+    if db.get(LoginThrottle, key):
+        db.delete(db.get(LoginThrottle, key))
     out = _issue_challenge(db, user, "login")
     db.commit()
     return out
@@ -167,8 +173,14 @@ def resend_otp(body: ResendIn, db: Session = Depends(get_db)):
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     s = get_settings()
+    user = user_from_token(token_from_request(request), db)
+    if user:
+        # revoke every token issued so far for this user (server-side session end)
+        user.token_version = (user.token_version or 0) + 1
+        audit(db, "logout", actor=user)
+        db.commit()
     response.delete_cookie(s.cookie_name, path="/", httponly=True, samesite="strict", secure=s.cookie_secure)
 
 
@@ -186,5 +198,6 @@ def demo_accounts():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     return [
         DemoAccount(name="Ahmed Khan", role="farmer", identifier="farmer@fairfarm.pk", password=s.seed_farmer_password),
+        DemoAccount(name="Usman Ali", role="buyer", identifier="buyer@fairfarm.pk", password=s.seed_buyer_password),
         DemoAccount(name="Tariq Mahmood", role="officer", identifier="officer@fairfarm.pk", password=s.seed_officer_password),
     ]
