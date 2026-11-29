@@ -1,6 +1,7 @@
 """Safe image upload handling: extension + size + real-image check, metadata stripping, random names."""
 
 import io
+import os
 import secrets
 import warnings
 from pathlib import Path
@@ -8,7 +9,8 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-UPLOAD_DIR = Path(__file__).resolve().parents[1] / "uploads"
+# UPLOAD_DIR can point at a persistent volume on the host (e.g. /data/uploads on Railway)
+UPLOAD_DIR = Path(os.environ.get("UPLOAD_DIR") or Path(__file__).resolve().parents[1] / "uploads")
 MAX_BYTES = 2 * 1024 * 1024  # 2 MB
 MAX_PIXELS = 25_000_000  # refuse "decompression bomb" images (tiny file, enormous canvas)
 ALLOWED = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP"}
