@@ -51,12 +51,15 @@ export default function Navbar() {
 
   const active = pathname === "/" ? section : pathname === "/farmer" ? "farmer" : "";
 
-  const links = [
-    { id: "home", label: "Home", href: "/" },
-    { id: "how-it-works", label: "How It Works", href: "/#how-it-works" },
-    { id: "price-transparency", label: "Price Transparency", href: "/#price-transparency" },
-    ...(session ? [{ id: "farmer", label: "Farmer Dashboard", href: "/farmer" }] : []),
-  ];
+  // Signed-in users only see their app links; the landing-page links are for visitors.
+  const links = session
+    ? [{ id: "farmer", label: "Farmer Dashboard", href: "/farmer" }]
+    : [
+        { id: "home", label: "Home", href: "/" },
+        { id: "how-it-works", label: "How It Works", href: "/#how-it-works" },
+        { id: "price-transparency", label: "Price Transparency", href: "/#price-transparency" },
+      ];
+  const homeHref = session ? "/farmer" : "/";
 
   function handleLogout() {
     signOut();
@@ -81,7 +84,7 @@ export default function Navbar() {
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between md:h-20">
-            <Link href="/" className="group flex items-center gap-2">
+            <Link href={homeHref} className="group flex items-center gap-2">
               <Image src="/logo.png" alt="FairFarm" width={48} height={48} className="h-10 w-10 object-contain md:h-12 md:w-12" priority />
               <span className="font-serif text-xl text-olive-400 transition-colors group-hover:text-rust-400 md:text-2xl">
                 FairFarm
