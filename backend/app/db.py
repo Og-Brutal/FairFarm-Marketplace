@@ -34,3 +34,26 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+APPEND_ONLY_TRIGGERS = [
+    """CREATE TRIGGER IF NOT EXISTS price_entries_no_update BEFORE UPDATE ON price_entries
+       BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS price_entries_no_delete BEFORE DELETE ON price_entries
+       BEGIN SELECT RAISE(ABORT, 'price history is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+       BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END""",
+    """CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+       BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END""",
+]
+
+
+def install_triggers(bind) -> None:
+    """Make price history and the audit log tamper-resistant at the database level."""
+    if not str(bind.url).startswith("sqlite"):
+        return
+    from sqlalchemy import text
+
+    with bind.begin() as conn:
+        for sql in APPEND_ONLY_TRIGGERS:
+            conn.execute(text(sql))

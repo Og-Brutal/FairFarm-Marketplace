@@ -61,3 +61,54 @@ class AuditLog(Base):
     target: Mapped[str | None] = mapped_column(String(120), nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Listing(Base):
+    __tablename__ = "listings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    farmer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    crop: Mapped[str] = mapped_column(String(40))
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit: Mapped[str] = mapped_column(String(20))
+    grade: Mapped[str] = mapped_column(String(1))
+    min_price: Mapped[int] = mapped_column(Integer)  # PKR per unit
+    district: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(Text, default="")
+    photo: Mapped[str | None] = mapped_column(String(64), nullable=True)  # stored file name
+    status: Mapped[str] = mapped_column(String(20), default="OPEN")  # OPEN | CANCELLED | SOLD
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    farmer: Mapped[User] = relationship()
+    bids: Mapped[list["Bid"]] = relationship(back_populates="listing", cascade="all, delete-orphan")
+
+
+class Bid(Base):
+    """Sealed bid. Amounts are never returned by the API before the listing deadline."""
+
+    __tablename__ = "bids"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    listing: Mapped[Listing] = relationship(back_populates="bids")
+
+
+class PriceEntry(Base):
+    """Market reference price. Append-only: there is no update/delete route and
+    database triggers (see db.install_triggers) refuse UPDATE and DELETE."""
+
+    __tablename__ = "price_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    crop: Mapped[str] = mapped_column(String(40), index=True)
+    district: Mapped[str] = mapped_column(String(60), index=True)
+    price: Mapped[int] = mapped_column(Integer)  # PKR per 40 kg
+    note: Mapped[str] = mapped_column(String(200), default="")
+    published_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    officer: Mapped[User] = relationship()
