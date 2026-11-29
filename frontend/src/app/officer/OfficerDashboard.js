@@ -26,6 +26,7 @@ export default function OfficerDashboard() {
   const session = useRoleGuard("officer");
   const [farmers, setFarmers] = useState(null); // all farmers, filtered locally per tab
   const [tab, setTab] = useState("PENDING_VERIFICATION");
+  const [roleFilter, setRoleFilter] = useState("all"); // all | farmer | buyer
   const [query, setQuery] = useState("");
   const [revealed, setRevealed] = useState({}); // id -> bool
   const [busyId, setBusyId] = useState(null);
@@ -33,7 +34,7 @@ export default function OfficerDashboard() {
 
   const load = useCallback(
     (signal) =>
-      get("/officer/farmers?status=all", { signal })
+      get("/officer/users?status=all", { signal })
         .then(setFarmers)
         .catch((e) => e.name !== "AbortError" && setToast({ kind: "error", text: e.message })),
     []
@@ -42,7 +43,7 @@ export default function OfficerDashboard() {
   useEffect(() => {
     if (!session) return;
     const ctrl = new AbortController();
-    get("/officer/farmers?status=all", { signal: ctrl.signal })
+    get("/officer/users?status=all", { signal: ctrl.signal })
       .then(setFarmers)
       .catch((e) => e.name !== "AbortError" && setToast({ kind: "error", text: e.message }));
     return () => ctrl.abort();
@@ -54,26 +55,28 @@ export default function OfficerDashboard() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const byRole = useMemo(() => (farmers || []).filter((f) => roleFilter === "all" || f.role === roleFilter), [farmers, roleFilter]);
+
   const counts = useMemo(() => {
-    const c = { PENDING_VERIFICATION: 0, VERIFIED: 0, REJECTED: 0, all: farmers?.length || 0 };
-    farmers?.forEach((f) => (c[f.status] += 1));
+    const c = { PENDING_VERIFICATION: 0, VERIFIED: 0, REJECTED: 0, all: byRole.length };
+    byRole.forEach((f) => (c[f.status] += 1));
     return c;
-  }, [farmers]);
+  }, [byRole]);
 
   const visible = useMemo(() => {
     if (!farmers) return [];
     const q = query.trim().toLowerCase();
-    return farmers.filter(
+    return byRole.filter(
       (f) => (tab === "all" || f.status === tab) && (!q || f.name.toLowerCase().includes(q) || f.district.toLowerCase().includes(q))
     );
-  }, [farmers, tab, query]);
+  }, [farmers, byRole, tab, query]);
 
   async function review(f, action) {
     const verb = action === "verify" ? "verify" : "reject";
     if (!window.confirm(`Are you sure you want to ${verb} ${f.name}?`)) return;
     setBusyId(f.id);
     try {
-      const updated = await post(`/officer/farmers/${f.id}/${action}`);
+      const updated = await post(`/officer/users/${f.id}/${action}`);
       setFarmers((list) => list.map((x) => (x.id === f.id ? updated : x)));
       setToast({ kind: "ok", text: `${f.name} ${action === "verify" ? "verified" : "rejected"}.` });
     } catch (e) {
@@ -89,9 +92,9 @@ export default function OfficerDashboard() {
 
   const stats = [
     { label: "Awaiting verification", value: counts.PENDING_VERIFICATION, Icon: Clock },
-    { label: "Verified farmers", value: counts.VERIFIED, Icon: BadgeCheck },
+    { label: "Verified accounts", value: counts.VERIFIED, Icon: BadgeCheck },
     { label: "Rejected", value: counts.REJECTED, Icon: Ban },
-    { label: "Total farmers", value: counts.all, Icon: Users },
+    { label: "Farmers & buyers", value: counts.all, Icon: Users },
   ];
 
   return (
@@ -132,8 +135,8 @@ export default function OfficerDashboard() {
         <section className="ff-card mt-8 overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-sage-100 p-5 md:flex-row md:items-center md:justify-between">
             <div>
-              <h2 className="font-serif text-2xl text-olive-400">Farmer verification</h2>
-              <p className="text-sm text-olive-400/60">Check each farmer&apos;s CNIC before allowing them to list crops.</p>
+              <h2 className="font-serif text-2xl text-olive-400">Account verification</h2>
+              <p className="text-sm text-olive-400/60">Check each farmer&apos;s and buyer&apos;s CNIC before they can list crops or bid.</p>
             </div>
             <div className="relative md:w-64">
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-300" />
@@ -148,6 +151,18 @@ export default function OfficerDashboard() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
+            <span className="text-xs font-semibold uppercase tracking-wider text-olive-400/50">Role</span>
+            {[["all", "All"], ["farmer", "Farmers"], ["buyer", "Buyers"]].map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setRoleFilter(k)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium ${roleFilter === k ? "border-rust-400 bg-rust-50 text-rust-400" : "border-sage-200 text-olive-400 hover:bg-farm-sand"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-2 px-5 pt-4">
             {TABS.map(([k, label]) => (
               <button
@@ -169,7 +184,7 @@ export default function OfficerDashboard() {
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="text-xs uppercase tracking-wider text-olive-400/60">
                   <tr>
-                    <th className="pb-3 font-semibold">Farmer</th>
+                    <th className="pb-3 font-semibold">Account</th>
                     <th className="pb-3 font-semibold">Phone</th>
                     <th className="pb-3 font-semibold">CNIC</th>
                     <th className="pb-3 font-semibold">Document</th>
@@ -186,7 +201,7 @@ export default function OfficerDashboard() {
                         <td className="py-3">
                           <p className="font-medium text-olive-400">{f.name}</p>
                           <p className="text-xs text-olive-400/60">
-                            {f.district} · joined {new Date(f.created_at).toLocaleDateString("en-PK")}
+                            <span className="capitalize">{f.role}</span> · {f.district} · joined {new Date(f.created_at).toLocaleDateString("en-PK")}
                           </p>
                         </td>
                         <td className="py-3 font-mono text-olive-400">{show ? formatPhone(f.phone) : maskPhone(f.phone)}</td>
@@ -205,7 +220,7 @@ export default function OfficerDashboard() {
                         <td className="py-3">
                           {f.has_cnic_photo ? (
                             <a
-                              href={`/api/officer/farmers/${f.id}/cnic-photo`}
+                              href={`/api/officer/users/${f.id}/cnic-photo`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-rust-400 hover:underline"
@@ -251,6 +266,8 @@ export default function OfficerDashboard() {
             )}
           </div>
         </section>
+
+        <ListingsMonitor />
       </main>
       <Footer />
 
@@ -265,5 +282,98 @@ export default function OfficerDashboard() {
         </div>
       )}
     </>
+  );
+}
+
+
+const LISTING_BADGE = {
+  OPEN: "bg-sage-100 text-olive-400",
+  SOLD: "bg-olive-400 text-white",
+  EXPIRED: "bg-neutral-100 text-olive-300",
+  CANCELLED: "bg-neutral-100 text-olive-300 line-through",
+};
+
+// Marketplace oversight: officers see every listing and its bid count, but bid
+// amounts stay sealed (even for them) until the deadline.
+function ListingsMonitor() {
+  const [rows, setRows] = useState(null);
+  const [status, setStatus] = useState("all");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    get("/officer/listings?status=all", { signal: ctrl.signal })
+      .then(setRows)
+      .catch((e) => e.name !== "AbortError" && setError(e.message));
+    return () => ctrl.abort();
+  }, []);
+
+  const visible = (rows || []).filter((r) => status === "all" || r.status === status);
+
+  return (
+    <section className="ff-card mt-8 overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-sage-100 p-5 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h2 className="font-serif text-2xl text-olive-400">Marketplace listings</h2>
+          <p className="text-sm text-olive-400/60">Bid amounts stay sealed until each deadline — only counts are shown.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {["all", "OPEN", "SOLD", "EXPIRED", "CANCELLED"].map((k) => (
+            <button
+              key={k}
+              onClick={() => setStatus(k)}
+              className={`rounded-full px-3 py-1 text-xs font-medium ${status === k ? "bg-olive-400 text-white" : "bg-farm-sand text-olive-300 hover:bg-sage-100"}`}
+            >
+              {k === "all" ? "All" : k.charAt(0) + k.slice(1).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="overflow-x-auto p-5">
+        {error ? (
+          <p className="py-8 text-center text-red-600">{error}</p>
+        ) : rows === null ? (
+          <p className="py-8 text-center text-olive-300">Loading listings…</p>
+        ) : visible.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-neutral-200 py-8 text-center text-olive-300">No listings.</p>
+        ) : (
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="text-xs uppercase tracking-wider text-olive-400/60">
+              <tr>
+                <th className="pb-3 font-semibold">Listing</th>
+                <th className="pb-3 font-semibold">Farmer</th>
+                <th className="pb-3 text-right font-semibold">Minimum</th>
+                <th className="pb-3 text-right font-semibold">Bids</th>
+                <th className="pb-3 text-right font-semibold">Winning bid</th>
+                <th className="pb-3 pl-4 font-semibold">Deadline</th>
+                <th className="pb-3 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-sage-100">
+              {visible.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-2.5">
+                    <p className="font-medium text-olive-400">L-{r.id} · {r.crop}</p>
+                    <p className="text-xs text-olive-400/60">{r.quantity} × {r.unit} · {r.district}</p>
+                  </td>
+                  <td className="py-2.5 text-olive-400">{r.farmer_name}</td>
+                  <td className="py-2.5 text-right">Rs {r.min_price.toLocaleString("en-PK")}</td>
+                  <td className="py-2.5 text-right">{r.bid_count}</td>
+                  <td className="py-2.5 text-right font-semibold text-rust-400">
+                    {r.winning_bid != null ? `Rs ${r.winning_bid.toLocaleString("en-PK")}` : <span className="font-normal text-olive-400/40">sealed / none</span>}
+                  </td>
+                  <td className="py-2.5 pl-4 text-olive-400/70">
+                    {new Date(r.ends_at).toLocaleString("en-PK", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  </td>
+                  <td className="py-2.5">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${LISTING_BADGE[r.status]}`}>{r.status}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
   );
 }
