@@ -29,8 +29,6 @@ def client(tmp_path, monkeypatch):
 
     monkeypatch.setattr(uploads, "UPLOAD_DIR", tmp_path / "uploads")
 
-    monkeypatch.setattr(mainmod, "engine", engine)
-    monkeypatch.setattr(mainmod, "SessionLocal", TestSession)
 
     def override_db():
         db = TestSession()
