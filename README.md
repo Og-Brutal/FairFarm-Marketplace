@@ -84,6 +84,22 @@ When serving over HTTPS on a real domain:
 - set `COOKIE_SECURE=true` and add the site to `ALLOWED_ORIGINS` in `backend/.env`
 - build the frontend with `HTTPS=true` (this turns on HSTS)
 
+### Deploy online (Vercel + Render)
+
+**Backend on Render** (free). In Render choose *New → Blueprint* and pick this repo; `render.yaml` creates the `fairfarm-api` service from `backend/`. Fill in the values it asks for:
+- `OFFICER_EMAIL`, `OFFICER_PASSWORD`, `OFFICER_CNIC`, `OFFICER_NAME`: the officer account is created from these at every start
+- `SMTP_USER`, `SMTP_PASSWORD` (Gmail App Password), `SMTP_FROM`
+
+The free plan wipes its disk when the service restarts or sleeps, so accounts and listings reset. The officer and the sample price board (`SEED_REFERENCE_PRICES=true`) come back automatically. The first request after a sleep takes about a minute.
+
+**Frontend on Vercel.** In the project's *Settings*:
+- *Build and Deployment* → Root Directory = `frontend`, Framework = Next.js
+- *Environment Variables*:
+  - `BACKEND_URL` = the Render URL, e.g. `https://fairfarm-api.onrender.com`
+  - `HTTPS` = `true`
+
+Then redeploy. If the Vercel domain differs from `fair-farm-marketplace.vercel.app`, update `ALLOWED_ORIGINS` on Render.
+
 ### Development mode (demo data)
 
 Set `ENV=development` in `backend/.env`. The backend then:

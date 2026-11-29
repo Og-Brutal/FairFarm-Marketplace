@@ -1,0 +1,51 @@
+# Render Blueprint for the FairFarm API (FastAPI + SQLite).
+# Render → New → Blueprint → pick this repo. Values marked `sync: false` are
+# asked for in the Render dashboard and never stored in git.
+#
+# Free plan note: the disk is wiped when the service restarts or sleeps, so
+# accounts, listings and bids reset. The officer account (OFFICER_*) and the
+# sample price board (SEED_REFERENCE_PRICES) are re-created on every start.
+services:
+  - type: web
+    name: fairfarm-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.8"
+      - key: ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      # The Vercel site that proxies /api/* to this service (JSON list)
+      - key: ALLOWED_ORIGINS
+        value: '["https://fair-farm-marketplace.vercel.app"]'
+      - key: DATABASE_URL
+        value: sqlite:///./fairfarm.db
+      - key: SEED_REFERENCE_PRICES
+        value: "true"
+      - key: OFFICER_EMAIL
+        sync: false
+      - key: OFFICER_PASSWORD
+        sync: false
+      - key: OFFICER_CNIC
+        sync: false
+      - key: OFFICER_NAME
+        sync: false
+      # Gmail SMTP for registration codes (App Password, not the Gmail password)
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
