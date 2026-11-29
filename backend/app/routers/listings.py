@@ -26,7 +26,7 @@ def _out(l: Listing, bid_count: int, highest: int | None) -> ListingOut:
     if l.status == "SOLD" and l.winner_bid:
         b = l.winner_bid.buyer
         # contact details are released to the farmer only after the deal is decided
-        winner = PartyContact(name=b.name, phone=b.phone, district=b.district)
+        winner = PartyContact(name=b.name, email=b.email, district=b.district)
     return ListingOut(
         id=l.id, crop=l.crop, quantity=l.quantity, unit=l.unit, grade=l.grade, min_price=l.min_price,
         district=l.district, description=l.description, has_photo=bool(l.photo), status=l.status,

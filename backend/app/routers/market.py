@@ -114,8 +114,8 @@ def my_bids(buyer: User = Depends(buyer_only), db: Session = Depends(get_db)):
         farmer = None
         if outcome == "WON":
             f = l.farmer
-            # the farmer's phone is released only to the winning buyer, only after the deadline
-            farmer = PartyContact(name=f.name, phone=f.phone, district=f.district)
+            # the farmer's email is released only to the winning buyer, only after the deadline
+            farmer = PartyContact(name=f.name, email=f.email, district=f.district)
         out.append(MyBidOut(
             listing_id=l.id, crop=l.crop, quantity=l.quantity, unit=l.unit, district=l.district,
             min_price=l.min_price, ends_at=aware(l.ends_at), amount=b.amount, updated_at=aware(b.updated_at),

@@ -23,15 +23,15 @@ def _seed_users(db: Session) -> None:
     s = get_settings()
     farmer_pw = hash_password(s.seed_farmer_password)
     db.add_all([
-        User(name="Ahmed Khan", phone="03001234567", email="farmer@fairfarm.pk", cnic="35202-1234567-1",
-             district="Faisalabad", role="farmer", status="VERIFIED", phone_verified=True, password_hash=farmer_pw),
-        User(name="Tariq Mahmood", phone="03219988776", email="officer@fairfarm.pk", cnic="35201-5554321-9",
-             district="Faisalabad", role="officer", status="VERIFIED", phone_verified=True,
+        User(name="Ahmed Khan", email="farmer@fairfarm.pk", cnic="35202-1234567-1",
+             district="Faisalabad", role="farmer", status="VERIFIED", email_verified=True, password_hash=farmer_pw),
+        User(name="Tariq Mahmood", email="officer@fairfarm.pk", cnic="35201-5554321-9",
+             district="Faisalabad", role="officer", status="VERIFIED", email_verified=True,
              password_hash=hash_password(s.seed_officer_password)),
-        User(name="Mohammad Rashid", phone="03019876543", email=None, cnic="36302-9876543-5",
-             district="Multan", role="farmer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=farmer_pw),
-        User(name="Bilal Ahmed", phone="03334567890", email=None, cnic="35401-2468135-7",
-             district="Okara", role="farmer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=farmer_pw),
+        User(name="Mohammad Rashid", email="rashid@fairfarm.pk", cnic="36302-9876543-5",
+             district="Multan", role="farmer", status="PENDING_VERIFICATION", email_verified=True, password_hash=farmer_pw),
+        User(name="Bilal Ahmed", email="bilal@fairfarm.pk", cnic="35401-2468135-7",
+             district="Okara", role="farmer", status="PENDING_VERIFICATION", email_verified=True, password_hash=farmer_pw),
     ])
     db.commit()
     _seed_buyers(db)
@@ -41,14 +41,14 @@ def _seed_buyers(db: Session) -> None:
     s = get_settings()
     buyer_pw = hash_password(s.seed_buyer_password)
     db.add_all([
-        User(name="Usman Ali", phone="03451234567", email="buyer@fairfarm.pk", cnic="35202-3344556-7",
-             district="Lahore", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
-        User(name="Sana Rafiq", phone="03111222333", email=None, cnic="34101-1122334-6",
-             district="Faisalabad", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
-        User(name="Kamran Shah", phone="03007654321", email=None, cnic="36103-5566778-9",
-             district="Multan", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
-        User(name="Nadia Hussain", phone="03229876543", email=None, cnic="35404-9988776-2",
-             district="Sahiwal", role="buyer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=buyer_pw),
+        User(name="Usman Ali", email="buyer@fairfarm.pk", cnic="35202-3344556-7",
+             district="Lahore", role="buyer", status="VERIFIED", email_verified=True, password_hash=buyer_pw),
+        User(name="Sana Rafiq", email="sana@fairfarm.pk", cnic="34101-1122334-6",
+             district="Faisalabad", role="buyer", status="VERIFIED", email_verified=True, password_hash=buyer_pw),
+        User(name="Kamran Shah", email="kamran@fairfarm.pk", cnic="36103-5566778-9",
+             district="Multan", role="buyer", status="VERIFIED", email_verified=True, password_hash=buyer_pw),
+        User(name="Nadia Hussain", email="nadia@fairfarm.pk", cnic="35404-9988776-2",
+             district="Sahiwal", role="buyer", status="PENDING_VERIFICATION", email_verified=True, password_hash=buyer_pw),
     ])
     db.commit()
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..bidding import aware, close_due_listings
 from ..db import get_db
 from ..models import Bid, Listing, User
-from ..schemas import OfficerListingOut, ProfileOut, UserAdminOut, mask_cnic, mask_phone
+from ..schemas import OfficerListingOut, ProfileOut, UserAdminOut, mask_cnic, mask_email
 from ..security import audit, get_current_user, require_role
 from ..uploads import path_for
 
@@ -20,10 +20,10 @@ router = APIRouter(tags=["users"])
 @router.get("/users/me", response_model=ProfileOut)
 def my_profile(user: User = Depends(get_current_user)):
     # Even the owner only gets masked values back: no screen needs the full
-    # CNIC/phone, so they never leave the server for this request.
+    # CNIC/email, so they never leave the server for this request.
     return ProfileOut(
         name=user.name, role=user.role, status=user.status, district=user.district,
-        phone_masked=mask_phone(user.phone), cnic_masked=mask_cnic(user.cnic),
+        email_masked=mask_email(user.email), cnic_masked=mask_cnic(user.cnic),
     )
 
 
@@ -32,7 +32,7 @@ officer_only = require_role("officer")
 
 def _admin_out(u: User) -> UserAdminOut:
     return UserAdminOut(
-        id=u.id, role=u.role, name=u.name, phone=u.phone, cnic=u.cnic, district=u.district,
+        id=u.id, role=u.role, name=u.name, email=u.email, cnic=u.cnic, district=u.district,
         status=u.status, created_at=aware(u.created_at).isoformat(), has_cnic_photo=bool(u.cnic_photo),
     )
 
