@@ -11,7 +11,7 @@ const STATS = [
 
 export default function LoginSidePanel() {
   return (
-    <div className="relative hidden items-center justify-center overflow-hidden bg-olive-400 lg:flex lg:w-1/2">
+    <div className="relative hidden items-center justify-center overflow-hidden bg-olive-400 lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-1/2 lg:self-start">
       <div className="absolute -left-20 -top-20 h-96 w-96 rounded-full bg-sage-200/10" />
       <div className="absolute -bottom-32 -right-32 h-[500px] w-[500px] rounded-full bg-sage-200/5" />
       <div className="absolute right-10 top-1/4 h-64 w-64 rounded-full bg-rust-400/5" />
