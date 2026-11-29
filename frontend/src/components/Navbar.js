@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { LogOut, Menu, User, X } from "lucide-react";
@@ -33,7 +33,6 @@ function useActiveSection(enabled) {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const router = useRouter();
   const session = useSession();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -72,9 +71,8 @@ export default function Navbar() {
   const homeHref = session ? homeFor(session.role) : "/";
 
   function handleLogout() {
-    signOut();
     setMobileOpen(false);
-    router.push("/login");
+    signOut(); // clears the cookie, then reloads /login so no old state survives
   }
 
   const linkCls = (id) =>

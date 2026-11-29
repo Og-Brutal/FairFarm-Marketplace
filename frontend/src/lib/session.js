@@ -36,29 +36,28 @@ export function refreshSession() {
 
 // Called right after the backend accepted the OTP and set the cookie.
 export function setSignedIn(me) {
-  loggedOutByUser = false;
   setUser(me);
 }
 
-// True after the user clicked Logout, so protected pages don't also redirect
-// to /login a second time while the navbar is already taking them there.
-let loggedOutByUser = false;
-// Returns true once right after Logout, then resets, so later visits to a
-// protected page while signed out still redirect to /login.
-export function consumeUserLogout() {
-  const v = loggedOutByUser;
-  loggedOutByUser = false;
-  return v;
-}
-
+// Logout: the server clears the cookie, then a full page load to /login throws
+// away everything this tab still holds in memory (listings, farmer records,
+// form drafts, the router cache) so nothing from the old session can show up
+// for the next person using the same browser.
 export async function signOut() {
-  loggedOutByUser = true;
   try {
     await post("/auth/logout");
   } catch {
-    // even if the request fails, forget the user locally
+    // even if the request fails, the reload below forgets the user locally
   }
-  setUser(null);
+  window.location.replace("/login");
+}
+
+// A protected request answered 401 (e.g. the 30-minute token expired):
+// treat the user as signed out so the route guard sends them to /login.
+if (typeof window !== "undefined") {
+  window.addEventListener("ff:unauthorized", () => {
+    if (user) setUser(null);
+  });
 }
 
 function subscribe(cb) {
