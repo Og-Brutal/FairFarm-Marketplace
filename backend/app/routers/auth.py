@@ -1,0 +1,190 @@
+"""Authentication: register, password login, phone OTP, JWT cookie, logout."""
+
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..db import get_db
+from ..models import LoginThrottle, OtpChallenge, User
+from ..schemas import (
+    ChallengeOut, DemoAccount, LoginIn, MeOut, RegisterIn, ResendIn, VerifyOtpIn, VerifyResult, mask_phone,
+)
+from ..uploads import save_image
+from ..security import audit, create_access_token, get_current_user, hash_otp, hash_password, otp_matches, verify_password
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+GENERIC_LOGIN_ERROR = "Incorrect email/phone or password."
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    """SQLite returns naive datetimes; treat them as UTC."""
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _me(u: User) -> MeOut:
+    return MeOut(name=u.name, role=u.role, status=u.status, district=u.district)
+
+
+def _new_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def _issue_challenge(db: Session, user: User, purpose: str) -> ChallengeOut:
+    s = get_settings()
+    cid = secrets.token_urlsafe(24)
+    code = _new_code()
+    db.add(OtpChallenge(
+        id=cid, user_id=user.id, purpose=purpose, code_hash=hash_otp(cid, code),
+        expires_at=_now() + timedelta(minutes=s.otp_minutes), last_sent_at=_now(),
+    ))
+    # In production the code would be sent by the SMS gateway here.
+    return ChallengeOut(challenge_id=cid, phone_hint=mask_phone(user.phone), dev_otp=code if s.is_dev else None)
+
+
+@router.post("/register", response_model=ChallengeOut, status_code=status.HTTP_201_CREATED)
+async def register(
+    name: str = Form(..., max_length=60),
+    phone: str = Form(..., max_length=20),
+    cnic: str = Form(..., max_length=20),
+    district: str = Form(..., max_length=60),
+    password: str = Form(..., max_length=128),
+    cnic_photo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    try:
+        body = RegisterIn(name=name, phone=phone, cnic=cnic, district=district, password=password)
+    except ValidationError as e:
+        raise RequestValidationError([{**err, "loc": ("body", *err["loc"])} for err in e.errors()])
+    exists = db.scalar(select(User.id).where(or_(User.phone == body.phone, User.cnic == body.cnic)))
+    if exists:
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this phone number or CNIC already exists.")
+    # Role is fixed server-side: public registration can only ever create a farmer.
+    user = User(
+        name=body.name, phone=body.phone, cnic=body.cnic, district=body.district,
+        role="farmer", status="PENDING_VERIFICATION", password_hash=hash_password(body.password),
+        cnic_photo=await save_image(cnic_photo, "cnic"),
+    )
+    db.add(user)
+    db.flush()
+    audit(db, "register", actor=user, target=f"user:{user.id}")
+    out = _issue_challenge(db, user, "register")
+    db.commit()
+    return out
+
+
+@router.post("/login", response_model=ChallengeOut)
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    s = get_settings()
+    throttle = db.get(LoginThrottle, body.identifier) or LoginThrottle(identifier=body.identifier, failures=0)
+    locked_until = _aware(throttle.locked_until)
+    if locked_until and locked_until > _now():
+        wait = int((locked_until - _now()).total_seconds()) + 1
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"Too many failed attempts. Try again in {wait} seconds.")
+
+    user = db.scalar(select(User).where(or_(User.email == body.identifier, User.phone == body.identifier)))
+    ok = verify_password(body.password, user.password_hash if user else None)
+
+    if not ok or user.status == "REJECTED":
+        throttle.failures = (throttle.failures or 0) + 1
+        if throttle.failures >= s.login_max_failures:
+            throttle.failures = 0
+            throttle.locked_until = _now() + timedelta(seconds=s.login_lock_seconds)
+        db.merge(throttle)
+        audit(db, "login_failed", target=f"id:{body.identifier[:4]}…")
+        db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, GENERIC_LOGIN_ERROR)
+
+    if db.get(LoginThrottle, body.identifier):
+        db.delete(db.get(LoginThrottle, body.identifier))
+    out = _issue_challenge(db, user, "login")
+    db.commit()
+    return out
+
+
+@router.post("/verify-otp", response_model=VerifyResult)
+def verify_otp(body: VerifyOtpIn, response: Response, db: Session = Depends(get_db)):
+    s = get_settings()
+    ch = db.get(OtpChallenge, body.challenge_id)
+    if not ch or ch.consumed or _aware(ch.expires_at) < _now():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This code has expired. Please request a new one.")
+    if ch.attempts >= s.otp_max_attempts:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many wrong codes. Please request a new one.")
+
+    if not otp_matches(ch.id, body.code, ch.code_hash):
+        ch.attempts += 1
+        left = s.otp_max_attempts - ch.attempts
+        db.commit()
+        if left <= 0:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many wrong codes. Please request a new one.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Wrong code. {left} attempt(s) left.")
+
+    ch.consumed = True
+    user = ch.user
+    user.phone_verified = True
+
+    if ch.purpose == "login":
+        token = create_access_token(user)
+        response.set_cookie(
+            key=s.cookie_name, value=token, max_age=s.jwt_minutes * 60, path="/",
+            httponly=True, samesite="strict", secure=s.cookie_secure,
+        )
+        audit(db, "login", actor=user)
+    else:
+        audit(db, "phone_verified", actor=user)
+    db.commit()
+    return VerifyResult(purpose=ch.purpose, user=_me(user))
+
+
+@router.post("/resend-otp", response_model=ChallengeOut)
+def resend_otp(body: ResendIn, db: Session = Depends(get_db)):
+    s = get_settings()
+    ch = db.get(OtpChallenge, body.challenge_id)
+    if not ch or ch.consumed:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This sign-in attempt has expired. Please start again.")
+    wait = s.otp_resend_seconds - (_now() - _aware(ch.last_sent_at)).total_seconds()
+    if wait > 0:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, f"Please wait {int(wait) + 1} seconds before requesting a new code.")
+    code = _new_code()
+    ch.code_hash = hash_otp(ch.id, code)
+    ch.attempts = 0
+    ch.last_sent_at = _now()
+    ch.expires_at = _now() + timedelta(minutes=s.otp_minutes)
+    db.commit()
+    return ChallengeOut(challenge_id=ch.id, phone_hint=mask_phone(ch.user.phone), dev_otp=code if s.is_dev else None)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(response: Response):
+    s = get_settings()
+    response.delete_cookie(s.cookie_name, path="/", httponly=True, samesite="strict", secure=s.cookie_secure)
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: User = Depends(get_current_user)):
+    return _me(user)
+
+
+@router.get("/demo-accounts", response_model=list[DemoAccount])
+def demo_accounts():
+    """Development only: lets the login page offer one-click demo users without
+    shipping any password inside the frontend bundle."""
+    s = get_settings()
+    if not s.is_dev:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return [
+        DemoAccount(name="Ahmed Khan", role="farmer", identifier="farmer@fairfarm.pk", password=s.seed_farmer_password),
+        DemoAccount(name="Tariq Mahmood", role="officer", identifier="officer@fairfarm.pk", password=s.seed_officer_password),
+    ]
