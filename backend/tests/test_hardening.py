@@ -39,7 +39,7 @@ def test_expired_token_is_rejected(client):
 
     s = get_settings()
     past = datetime.now(timezone.utc) - timedelta(minutes=1)
-    token = jwt.encode({"sub": "1", "role": "farmer", "iat": past - timedelta(minutes=30), "exp": past}, s.jwt_secret, algorithm="HS256")
+    token = jwt.encode({"sub": "1", "role": "farmer", "ver": 0, "iat": past - timedelta(minutes=30), "exp": past}, s.jwt_secret, algorithm="HS256")
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
@@ -50,8 +50,8 @@ def test_token_role_claim_is_not_trusted(client):
 
     s = get_settings()
     now = datetime.now(timezone.utc)
-    token = jwt.encode({"sub": "1", "role": "officer", "iat": now, "exp": now + timedelta(minutes=5)}, s.jwt_secret, algorithm="HS256")
-    assert client.get("/officer/farmers", headers={"Authorization": f"Bearer {token}"}).status_code == 403
+    token = jwt.encode({"sub": "1", "role": "officer", "ver": 0, "iat": now, "exp": now + timedelta(minutes=5)}, s.jwt_secret, algorithm="HS256")
+    assert client.get("/officer/users", headers={"Authorization": f"Bearer {token}"}).status_code == 403
 
 
 def test_common_password_rejected(client):
@@ -91,3 +91,71 @@ def test_production_requires_jwt_secret(monkeypatch):
     finally:
         monkeypatch.undo()
         config.get_settings.cache_clear()
+
+
+# ---- Final Activity 8: regression tests for the weaknesses found by the security probe ----
+
+
+def test_logout_revokes_copied_token(client):
+    from tests.conftest import login
+
+    login(client, "farmer@fairfarm.pk", "Farmer@2026")
+    stolen = client.cookies.get("ff_token")
+    assert client.post("/auth/logout").status_code == 204
+    client.cookies.clear()
+    r = client.get("/auth/me", headers={"Authorization": f"Bearer {stolen}"})
+    assert r.status_code == 401
+    # a fresh login works again
+    login(client, "farmer@fairfarm.pk", "Farmer@2026")
+    assert client.get("/auth/me").status_code == 200
+
+
+def test_token_without_version_is_rejected(client):
+    from app.config import get_settings
+
+    now = datetime.now(timezone.utc)
+    old_style = jwt.encode({"sub": "1", "role": "farmer", "iat": now, "exp": now + timedelta(minutes=5)}, get_settings().jwt_secret, algorithm="HS256")
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {old_style}"}).status_code == 401
+
+
+def test_lockout_counts_per_account_not_per_identifier(client):
+    for _ in range(5):
+        client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "wrong-pass"})
+    r = client.post("/auth/login", json={"identifier": "0300-1234567", "password": "Farmer@2026"})
+    assert r.status_code == 429
+
+
+def test_uploaded_photo_has_gps_and_exif_removed(farmer):
+    import io
+
+    from PIL import Image
+
+    img = Image.new("RGB", (40, 30), (10, 120, 30))
+    exif = Image.Exif()
+    exif[0x010F] = "PhoneMaker"
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2] = "N", (31.0, 25.0, 12.0)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", exif=exif)
+    data = {"crop": "Wheat", "quantity": "5", "unit": "40kg (maund)", "grade": "A",
+            "min_price": "3800", "district": "Lahore", "duration_hours": "24"}
+    r = farmer.post("/listings", data=data, files={"photo": ("farm.jpg", buf.getvalue(), "image/jpeg")})
+    assert r.status_code == 201
+    served = farmer.get(f"/listings/{r.json()['id']}/photo").content
+    with Image.open(io.BytesIO(served)) as out:
+        assert out.size == (40, 30)
+        exif_out = out.getexif()
+        assert not exif_out.get_ifd(0x8825) and 0x010F not in exif_out
+
+
+def test_decompression_bomb_rejected(farmer):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("1", (6000, 6000)).save(buf, "PNG")  # tiny file, 36 megapixels
+    data = {"crop": "Wheat", "quantity": "5", "unit": "40kg (maund)", "grade": "A",
+            "min_price": "3800", "district": "Lahore", "duration_hours": "24"}
+    r = farmer.post("/listings", data=data, files={"photo": ("bomb.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 422

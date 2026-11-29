@@ -72,7 +72,7 @@ def test_tampered_token_is_401(client):
 
 def test_forged_token_with_other_secret_is_401(client):
     forged = jwt.encode({"sub": "2", "role": "officer", "exp": 9999999999}, "attacker-secret", algorithm="HS256")
-    assert client.get("/officer/farmers", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+    assert client.get("/officer/users", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
 
 def test_alg_none_token_is_401(client):
@@ -87,8 +87,9 @@ def test_logout_clears_cookie(farmer):
 
 
 def test_register_creates_pending_farmer_and_ignores_role(client):
-    # an extra "role" field is simply not a form parameter: the server always creates a farmer
-    r = register(client, role="officer")
+    # public sign-up can never create an officer
+    assert register(client, role="officer").status_code == 422
+    r = register(client)
     assert r.status_code == 201, r.text
     data = r.json()
     v = client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})

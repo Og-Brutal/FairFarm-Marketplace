@@ -17,9 +17,12 @@ def test_seeded_listings_show_bid_count_but_not_amounts(farmer):
     rows = farmer.get("/listings/mine").json()
     assert len(rows) == 5
     open_wheat = next(r for r in rows if r["crop"] == "Wheat")
-    assert open_wheat["bid_count"] == 7 and open_wheat["highest_bid"] is None  # sealed until deadline
+    assert open_wheat["bid_count"] == 2 and open_wheat["highest_bid"] is None and open_wheat["winner"] is None  # sealed
     sold_cotton = next(r for r in rows if r["crop"] == "Cotton")
     assert sold_cotton["status"] == "SOLD" and sold_cotton["highest_bid"] >= 8300  # revealed after deadline
+    assert sold_cotton["winner"]["phone"].startswith("03")  # buyer contact released after the sale
+    rice = next(r for r in rows if r["crop"] == "Rice (Basmati)")
+    assert rice["status"] == "EXPIRED" and rice["highest_bid"] is None
 
 
 def test_create_listing_with_photo(farmer):
@@ -74,8 +77,8 @@ def test_idor_other_farmers_listing_is_404(client):
     data = register(client).json()
     client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
     login(client, "officer@fairfarm.pk", "Officer@2026")
-    zahid = next(r for r in client.get("/officer/farmers").json() if r["name"] == "Zahid Iqbal")
-    client.post(f"/officer/farmers/{zahid['id']}/verify")
+    zahid = next(r for r in client.get("/officer/users?role=farmer&status=PENDING_VERIFICATION").json() if r["name"] == "Zahid Iqbal")
+    client.post(f"/officer/users/{zahid['id']}/verify")
     client.post("/auth/logout")
     client.cookies.clear()
     login(client, "0345-1112223", "Strong@Pass1")

@@ -81,3 +81,15 @@ def register(client, photo=None, **overrides):
     }
     files = {"cnic_photo": photo or ("cnic.png", png_bytes(), "image/png")}
     return client.post("/auth/register", data=data, files=files)
+
+
+@pytest.fixture()
+def buyer(client):
+    login(client, "buyer@fairfarm.pk", "Buyer@2026x")
+    return client
+
+
+def switch_user(client, identifier, password):
+    client.post("/auth/logout")
+    client.cookies.clear()
+    login(client, identifier, password)
