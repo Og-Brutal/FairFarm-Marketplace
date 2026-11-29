@@ -49,13 +49,19 @@ export default function Navbar() {
     };
   }, []);
 
-  const active = pathname === "/" ? section : pathname.startsWith("/officer") ? "officer" : pathname === "/farmer" ? "farmer" : "";
+  const active =
+    pathname === "/" ? section
+    : pathname === "/officer/prices" ? "prices"
+    : pathname === "/officer" ? "officer"
+    : pathname === "/farmer" ? "farmer"
+    : "";
 
   // Signed-in users only see their own app links; the landing-page links are for visitors.
   const links = session
     ? session.role === "officer"
       ? [
           { id: "officer", label: "Officer Dashboard", href: "/officer" },
+          { id: "prices", label: "Price Board", href: "/officer/prices" },
         ]
       : [{ id: "farmer", label: "Farmer Dashboard", href: "/farmer" }]
     : [

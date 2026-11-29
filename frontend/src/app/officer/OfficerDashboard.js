@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Ban, Clock, Eye, EyeOff, FileImage, RefreshCw, Search, ShieldCheck, Users } from "lucide-react";
+import Link from "next/link";
+import { BadgeCheck, Ban, Clock, Eye, EyeOff, FileImage, Megaphone, RefreshCw, Search, ShieldCheck, Users } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useRoleGuard } from "@/lib/useRoleGuard";
@@ -104,9 +105,14 @@ export default function OfficerDashboard() {
             </p>
             <h1 className="font-serif text-4xl text-olive-400">Assalam-o-Alaikum, {session.name.split(" ")[0]}</h1>
           </div>
-          <button onClick={() => load()} className="ff-btn-outline !py-2 text-sm">
-            <RefreshCw size={16} /> Refresh
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/officer/prices" className="ff-btn-primary !py-2 text-sm">
+              <Megaphone size={16} /> Price board
+            </Link>
+            <button onClick={() => load()} className="ff-btn-outline !py-2 text-sm">
+              <RefreshCw size={16} /> Refresh
+            </button>
+          </div>
         </div>
 
         <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
