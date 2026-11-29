@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { TrendingDown, TrendingUp } from "lucide-react";
-import { MONTHLY_PRICE_HISTORY, MONTH_LABELS } from "@/lib/mockData";
+import { Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { get } from "@/lib/api";
+import { CROPS } from "@/lib/options";
 
-const CROPS = Object.keys(MONTHLY_PRICE_HISTORY);
+const POINTS = 8;
 
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
@@ -14,18 +15,49 @@ function ChartTooltip({ active, payload, label }) {
     <div className="rounded-lg border border-sage-100 bg-white px-4 py-3 shadow-lg">
       <p className="text-sm font-medium text-olive-400">{label}</p>
       <p className="text-lg font-bold text-rust-400">Rs. {payload[0].value.toLocaleString("en-PK")}</p>
-      <p className="text-xs text-olive-400/50">per 40kg</p>
+      <p className="text-xs text-olive-400/50">avg. of {payload[0].payload.n} district{payload[0].payload.n === 1 ? "" : "s"} · per 40kg</p>
     </div>
   );
 }
 
+// Group published entries by day and average across districts → one point per day.
+function toSeries(entries) {
+  const byDay = new Map();
+  for (const e of entries) {
+    const day = e.published_at.slice(0, 10);
+    const bucket = byDay.get(day) || [];
+    bucket.push(e.price);
+    byDay.set(day, bucket);
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(-POINTS)
+    .map(([day, prices]) => ({
+      label: new Date(`${day}T00:00:00Z`).toLocaleDateString("en-PK", { day: "numeric", month: "short", timeZone: "UTC" }),
+      price: Math.round(prices.reduce((s, p) => s + p, 0) / prices.length),
+      n: prices.length,
+    }));
+}
+
 export default function PriceTransparency() {
   const [crop, setCrop] = useState("Wheat");
-  const data = MONTHLY_PRICE_HISTORY[crop].map((price, i) => ({ month: MONTH_LABELS[i], price }));
-  const latest = data[data.length - 1].price;
-  const previous = data[data.length - 2].price;
-  const change = (((latest - previous) / previous) * 100).toFixed(1);
-  const up = Number(change) >= 0;
+  const [history, setHistory] = useState({}); // crop -> entries | "error"
+
+  useEffect(() => {
+    if (history[crop]) return;
+    const ctrl = new AbortController();
+    get(`/prices/history?crop=${encodeURIComponent(crop)}&limit=200`, { signal: ctrl.signal })
+      .then((rows) => setHistory((h) => ({ ...h, [crop]: rows })))
+      .catch((e) => e.name !== "AbortError" && setHistory((h) => ({ ...h, [crop]: "error" })));
+    return () => ctrl.abort();
+  }, [crop, history]);
+
+  const entries = history[crop];
+  const data = useMemo(() => (Array.isArray(entries) ? toSeries(entries) : []), [entries]);
+  const latest = data.at(-1)?.price;
+  const previous = data.at(-2)?.price;
+  const change = latest && previous ? (((latest - previous) / previous) * 100).toFixed(1) : null;
+  const up = Number(change) > 0;
 
   return (
     <section id="price-transparency" className="relative scroll-mt-20 overflow-hidden bg-farm-cream py-20 md:py-28">
@@ -38,7 +70,7 @@ export default function PriceTransparency() {
           <p className="mx-auto max-w-2xl text-olive-400/60">
             Track reference prices across major crops. Market officers publish verified prices to help farmers make informed decisions.
           </p>
-          <p className="mt-2 text-xs text-olive-400/40">Mock data for Phase 1 prototype</p>
+          <p className="mt-2 text-xs text-olive-400/50">Published history is append-only — past prices can never be edited.</p>
         </motion.div>
 
         <motion.div
@@ -66,46 +98,59 @@ export default function PriceTransparency() {
                 </motion.button>
               ))}
             </div>
-            <div className="text-right">
-              <p className="text-2xl font-bold text-olive-400">Rs. {latest.toLocaleString("en-PK")}</p>
-              <div className={`flex items-center justify-end gap-1 text-sm font-medium ${up ? "text-green-600" : "text-red-500"}`}>
-                {up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
-                {up ? "+" : ""}
-                {change}% from last month
+            {latest != null && (
+              <div className="text-right">
+                <p className="text-2xl font-bold text-olive-400">Rs. {latest.toLocaleString("en-PK")}</p>
+                <div
+                  className={`flex items-center justify-end gap-1 text-sm font-medium ${
+                    change == null || Number(change) === 0 ? "text-olive-400/50" : up ? "text-green-600" : "text-red-500"
+                  }`}
+                >
+                  {change == null || Number(change) === 0 ? <Minus size={14} /> : up ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+                  {change == null ? "first published price" : `${up ? "+" : ""}${change}% since last update`}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div className="h-64 sm:h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-                <defs>
-                  <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#853D25" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="#853D25" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#D1E2C4" strokeOpacity={0.5} />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#555424", fontSize: 13 }} />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: "#555424", fontSize: 12 }}
-                  tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
-                  domain={["dataMin - 300", "dataMax + 300"]}
-                />
-                <Tooltip content={<ChartTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="price"
-                  stroke="#853D25"
-                  strokeWidth={3}
-                  fill="url(#priceGradient)"
-                  dot={{ fill: "#853D25", strokeWidth: 2, r: 5, stroke: "#fff" }}
-                  activeDot={{ r: 7, fill: "#853D25", stroke: "#fff", strokeWidth: 3 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {entries === "error" ? (
+              <p className="flex h-full items-center justify-center text-sm text-olive-400/60">Price history is unavailable right now.</p>
+            ) : !entries ? (
+              <div className="h-full animate-pulse rounded-xl bg-farm-sand" />
+            ) : data.length === 0 ? (
+              <p className="flex h-full items-center justify-center text-sm text-olive-400/60">No prices published for {crop} yet.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={data} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
+                  <defs>
+                    <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#853D25" stopOpacity={0.15} />
+                      <stop offset="95%" stopColor="#853D25" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#D1E2C4" strokeOpacity={0.5} />
+                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#555424", fontSize: 13 }} />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#555424", fontSize: 12 }}
+                    tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v)}
+                    domain={[(min) => Math.floor(min * 0.97), (max) => Math.ceil(max * 1.03)]}
+                  />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="price"
+                    stroke="#853D25"
+                    strokeWidth={3}
+                    fill="url(#priceGradient)"
+                    dot={{ fill: "#853D25", strokeWidth: 2, r: 5, stroke: "#fff" }}
+                    activeDot={{ r: 7, fill: "#853D25", stroke: "#fff", strokeWidth: 3 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
       </div>
