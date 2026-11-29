@@ -56,3 +56,4 @@ backend/uploads/
 backend/.env
 
 *.db.bak*
+.env
