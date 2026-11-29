@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Ban, Clock, Eye, EyeOff, FileImage, Megaphone, RefreshCw, Search, ShieldCheck, Users } from "lucide-react";
+import { BadgeCheck, Ban, CheckCircle2, Clock, Eye, EyeOff, FileImage, Megaphone, RefreshCw, Search, ShieldCheck, Store, Users, XCircle } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useRoleGuard } from "@/lib/useRoleGuard";
@@ -16,15 +16,10 @@ const TABS = [
   ["all", "All"],
 ];
 
-const STATUS_BADGE = {
-  PENDING_VERIFICATION: { label: "Pending", cls: "bg-farm-wheat text-farm-soil", Icon: Clock },
-  VERIFIED: { label: "Verified", cls: "bg-sage-100 text-olive-400", Icon: BadgeCheck },
-  REJECTED: { label: "Rejected", cls: "bg-rust-50 text-rust-500", Icon: Ban },
-};
-
 export default function OfficerDashboard() {
   const session = useRoleGuard("officer");
   const [farmers, setFarmers] = useState(null); // all farmers, filtered locally per tab
+  const [view, setView] = useState("verify"); // verify | listings
   const [tab, setTab] = useState("PENDING_VERIFICATION");
   const [roleFilter, setRoleFilter] = useState("all"); // all | farmer | buyer
   const [query, setQuery] = useState("");
@@ -132,142 +127,92 @@ export default function OfficerDashboard() {
           ))}
         </div>
 
-        <section className="ff-card mt-8 overflow-hidden">
-          <div className="flex flex-col gap-3 border-b border-sage-100 p-5 md:flex-row md:items-center md:justify-between">
-            <div>
-              <h2 className="font-serif text-2xl text-olive-400">Account verification</h2>
-              <p className="text-sm text-olive-400/60">Check each farmer&apos;s and buyer&apos;s CNIC before they can list crops or bid.</p>
-            </div>
-            <div className="relative md:w-64">
-              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-300" />
-              <input
-                className="ff-input !py-2 pl-9 text-sm"
-                placeholder="Search name or district…"
-                value={query}
-                maxLength={60}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Search farmers"
-              />
-            </div>
-          </div>
+        <div className="mt-8 flex gap-2" role="tablist">
+          {[
+            ["verify", "Verification", ShieldCheck, counts.PENDING_VERIFICATION],
+            ["listings", "Marketplace listings", Store, null],
+          ].map(([k, label, Icon, n]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={view === k}
+              onClick={() => setView(k)}
+              className={`flex items-center gap-2 rounded-full px-5 py-2 text-sm font-medium ${view === k ? "bg-olive-400 text-white" : "bg-farm-sand text-olive-300 hover:bg-sage-100"}`}
+            >
+              <Icon size={16} /> {label}
+              {n ? <span className={`rounded-full px-2 text-xs ${view === k ? "bg-white/20" : "bg-rust-400 text-white"}`}>{n}</span> : null}
+            </button>
+          ))}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-olive-400/50">Role</span>
-            {[["all", "All"], ["farmer", "Farmers"], ["buyer", "Buyers"]].map(([k, label]) => (
-              <button
-                key={k}
-                onClick={() => setRoleFilter(k)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium ${roleFilter === k ? "border-rust-400 bg-rust-50 text-rust-400" : "border-sage-200 text-olive-400 hover:bg-farm-sand"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 px-5 pt-4">
-            {TABS.map(([k, label]) => (
-              <button
-                key={k}
-                onClick={() => setTab(k)}
-                className={`rounded-full px-4 py-1.5 text-sm font-medium ${tab === k ? "bg-olive-400 text-white" : "bg-farm-sand text-olive-300 hover:bg-sage-100"}`}
-              >
-                {label} <span className="opacity-70">({farmers ? counts[k] : "…"})</span>
-              </button>
-            ))}
-          </div>
+        {view === "verify" ? (
+          <section className="mt-6">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <h2 className="font-serif text-2xl text-olive-400">
+                {tab === "PENDING_VERIFICATION" ? "Pending Registrations" : tab === "VERIFIED" ? "Verified Accounts" : tab === "REJECTED" ? "Rejected Accounts" : "All Registrations"}
+              </h2>
+              <span className="self-start rounded-full bg-sage-200/70 px-3 py-1 text-xs font-semibold text-olive-400 md:self-auto">
+                {visible.length} Application{visible.length === 1 ? "" : "s"} Total
+              </span>
+            </div>
 
-          <div className="overflow-x-auto p-5">
+            <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                {TABS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    onClick={() => setTab(k)}
+                    className={`rounded-full px-4 py-1.5 text-sm font-medium ${tab === k ? "bg-olive-400 text-white" : "bg-farm-sand text-olive-300 hover:bg-sage-100"}`}
+                  >
+                    {label} <span className="opacity-70">({farmers ? counts[k] : "…"})</span>
+                  </button>
+                ))}
+                <span className="mx-1 hidden h-5 w-px bg-sage-200 sm:block" />
+                {[["all", "All roles"], ["farmer", "Farmers"], ["buyer", "Buyers"]].map(([k, label]) => (
+                  <button
+                    key={k}
+                    onClick={() => setRoleFilter(k)}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium ${roleFilter === k ? "border-rust-400 bg-rust-50 text-rust-400" : "border-sage-200 text-olive-400 hover:bg-farm-sand"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative lg:w-64">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-300" />
+                <input
+                  className="ff-input !py-2 pl-9 text-sm"
+                  placeholder="Search name or district…"
+                  value={query}
+                  maxLength={60}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search accounts"
+                />
+              </div>
+            </div>
+
             {farmers === null ? (
-              <p className="py-10 text-center text-olive-300">Loading farmers…</p>
+              <p className="py-10 text-center text-olive-300">Loading registrations…</p>
             ) : visible.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-olive-300">Nothing to show here.</p>
+              <p className="mt-6 rounded-xl border border-dashed border-neutral-200 py-10 text-center text-olive-300">Nothing to show here.</p>
             ) : (
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead className="text-xs uppercase tracking-wider text-olive-400/60">
-                  <tr>
-                    <th className="pb-3 font-semibold">Account</th>
-                    <th className="pb-3 font-semibold">Email</th>
-                    <th className="pb-3 font-semibold">CNIC</th>
-                    <th className="pb-3 font-semibold">Document</th>
-                    <th className="pb-3 font-semibold">Status</th>
-                    <th className="pb-3 text-right font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-sage-100">
-                  {visible.map((f) => {
-                    const show = revealed[f.id];
-                    const badge = STATUS_BADGE[f.status];
-                    return (
-                      <tr key={f.id} className="align-middle">
-                        <td className="py-3">
-                          <p className="font-medium text-olive-400">{f.name}</p>
-                          <p className="text-xs text-olive-400/60">
-                            <span className="capitalize">{f.role}</span> · {f.district} · joined {new Date(f.created_at).toLocaleDateString("en-PK")}
-                          </p>
-                        </td>
-                        <td className="py-3 font-mono text-olive-400">{show ? f.email : maskEmail(f.email)}</td>
-                        <td className="py-3 font-mono text-olive-400">
-                          <span className="inline-flex items-center gap-2">
-                            {show ? f.cnic : maskCnic(f.cnic)}
-                            <button
-                              onClick={() => setRevealed((r) => ({ ...r, [f.id]: !r[f.id] }))}
-                              aria-label={show ? "Hide personal details" : "Reveal personal details"}
-                              className="text-olive-400/50 hover:text-rust-400"
-                            >
-                              {show ? <EyeOff size={15} /> : <Eye size={15} />}
-                            </button>
-                          </span>
-                        </td>
-                        <td className="py-3">
-                          {f.has_cnic_photo ? (
-                            <a
-                              href={`/api/officer/users/${f.id}/cnic-photo`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-rust-400 hover:underline"
-                            >
-                              <FileImage size={15} /> View CNIC
-                            </a>
-                          ) : (
-                            <span className="text-olive-400/40">—</span>
-                          )}
-                        </td>
-                        <td className="py-3">
-                          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${badge.cls}`}>
-                            <badge.Icon size={12} /> {badge.label}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          {f.status === "PENDING_VERIFICATION" ? (
-                            <div className="inline-flex gap-2">
-                              <button
-                                onClick={() => review(f, "verify")}
-                                disabled={busyId === f.id}
-                                className="rounded-lg bg-olive-400 px-3 py-1.5 text-xs font-medium text-white hover:bg-olive-500 disabled:opacity-50"
-                              >
-                                Verify
-                              </button>
-                              <button
-                                onClick={() => review(f, "reject")}
-                                disabled={busyId === f.id}
-                                className="rounded-lg border border-rust-300 px-3 py-1.5 text-xs font-medium text-rust-400 hover:bg-rust-50 disabled:opacity-50"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-olive-400/50">Reviewed</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="mt-6 grid gap-6 md:grid-cols-2">
+                {visible.map((f) => (
+                  <VerificationCard
+                    key={f.id}
+                    f={f}
+                    show={!!revealed[f.id]}
+                    busy={busyId === f.id}
+                    onToggle={() => setRevealed((r) => ({ ...r, [f.id]: !r[f.id] }))}
+                    onReview={(action) => review(f, action)}
+                  />
+                ))}
+              </div>
             )}
-          </div>
-        </section>
-
-        <ListingsMonitor />
+          </section>
+        ) : (
+          <ListingsMonitor />
+        )}
       </main>
       <Footer />
 
@@ -285,6 +230,81 @@ export default function OfficerDashboard() {
   );
 }
 
+const CARD_BADGE = {
+  PENDING_VERIFICATION: "bg-amber-100 text-amber-800",
+  VERIFIED: "bg-emerald-100 text-emerald-800",
+  REJECTED: "bg-red-100 text-red-700",
+};
+
+// One registration to review. CNIC and email stay masked until the officer
+// presses "reveal"; the CNIC photo opens only through the officer-only API.
+function VerificationCard({ f, show, busy, onToggle, onReview }) {
+  const fmt = (d) => new Date(d).toLocaleDateString("en-CA");
+  return (
+    <article className="flex flex-col rounded-2xl border border-sage-200 bg-white p-6 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-xl font-semibold text-olive-400">{f.name}</h3>
+          <p className="truncate text-sm text-olive-200">{show ? f.email : maskEmail(f.email)} • {f.district}</p>
+        </div>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${CARD_BADGE[f.status]}`}>{f.status}</span>
+      </div>
+
+      <dl className="mt-4 space-y-3 rounded-xl border border-sage-100 bg-farm-cream p-4 text-sm">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-olive-200">CNIC Number:</dt>
+          <dd className="flex items-center gap-2">
+            <span className="rounded-md border border-sage-200 bg-white px-2 py-0.5 font-mono font-semibold text-olive-400">{show ? f.cnic : maskCnic(f.cnic)}</span>
+            <button onClick={onToggle} aria-label={show ? "Hide personal details" : "Reveal personal details"} className="text-olive-300 hover:text-rust-400">
+              {show ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-olive-200">Account Type:</dt>
+          <dd className="rounded-md border border-sage-200 bg-white px-2 py-0.5 font-semibold capitalize text-olive-400">{f.role}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-olive-200">CNIC Document:</dt>
+          <dd>
+            {f.has_cnic_photo ? (
+              <a href={`/api/officer/users/${f.id}/cnic-photo`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-rust-400 hover:underline">
+                <FileImage size={15} /> View CNIC photo
+              </a>
+            ) : (
+              <span className="text-olive-300/60">Not uploaded</span>
+            )}
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-t border-sage-100 pt-3">
+          <dt className="text-olive-200">Submitted Date:</dt>
+          <dd className="text-olive-400">{fmt(f.created_at)}</dd>
+        </div>
+      </dl>
+
+      {f.status === "PENDING_VERIFICATION" ? (
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button
+            onClick={() => onReview("verify")}
+            disabled={busy}
+            className="flex items-center justify-center gap-2 rounded-lg bg-emerald-700 py-2.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <CheckCircle2 size={16} /> Approve Verification
+          </button>
+          <button
+            onClick={() => onReview("reject")}
+            disabled={busy}
+            className="flex items-center justify-center gap-2 rounded-lg border border-red-300 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+          >
+            <XCircle size={16} /> Reject Account
+          </button>
+        </div>
+      ) : (
+        <p className="mt-5 text-center text-sm text-olive-200">{f.status === "VERIFIED" ? "Approved — this account can trade." : "Rejected — this account cannot trade."}</p>
+      )}
+    </article>
+  );
+}
 
 const LISTING_BADGE = {
   OPEN: "bg-sage-100 text-olive-400",
