@@ -38,13 +38,43 @@ app = FastAPI(
 )
 
 
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+DOCS_PATHS = ("/docs", "/openapi.json")
+
+
+def _origin_allowed(request: Request) -> bool:
+    """Reject cross-site writes. Browsers always send Origin (or Referer) on these
+    requests; non-browser clients (curl, tests) send neither and are allowed —
+    they can't ride on a victim's cookies anyway."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        referer = request.headers.get("referer")
+        if referer is None:
+            return True
+        origin = "/".join(referer.split("/", 3)[:3])
+    return origin in settings.allowed_origins
+
+
+@app.middleware("http")
+async def request_guards(request: Request, call_next):
+    if request.method in UNSAFE_METHODS:
+        if not _origin_allowed(request):
+            return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > settings.max_body_bytes:
+            return JSONResponse({"detail": "The request is too large."}, status_code=413)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("Cache-Control", "no-store")
+    if not request.url.path.startswith(DOCS_PATHS):  # Swagger UI (dev only) needs its own assets
+        response.headers["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
     return response
 
 

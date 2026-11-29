@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     cookie_name: str = "ff_token"
     cookie_secure: bool = False  # set true when served over HTTPS
 
+    # Browser origins allowed to send state-changing requests (CSRF defence in depth)
+    allowed_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    max_body_bytes: int = 3 * 1024 * 1024  # largest request accepted (2 MB image + form fields)
+
     otp_minutes: int = 5
     otp_max_attempts: int = 3
     otp_resend_seconds: int = 30
