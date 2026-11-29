@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Clock, Lock, RefreshCw } from "lucide-react";
+import { BadgeCheck, Clock, Lock, Phone, RefreshCw, Trophy } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Countdown from "@/components/Countdown";
 import AddListingModal from "./AddListingModal";
+import EditListingModal from "./EditListingModal";
+import { formatPhone } from "@/lib/validation";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 import { useClock } from "@/lib/useClock";
 import { get, post } from "@/lib/api";
@@ -15,6 +17,7 @@ const HOUR = 60 * 60 * 1000;
 function statusOf(l, now) {
   if (l.status === "SOLD") return "sold";
   if (l.status === "CANCELLED") return "cancelled";
+  if (l.status === "EXPIRED") return "ended";
   const end = Date.parse(l.ends_at);
   if (end <= now) return "ended";
   if (end - now < 2 * HOUR) return "ending";
@@ -25,7 +28,7 @@ const STATUS = {
   open: { label: "Open", cls: "bg-sage-100 text-olive-400" },
   ending: { label: "Ending soon", cls: "bg-rust-50 text-rust-400" },
   sold: { label: "Sold", cls: "bg-olive-50 text-olive-500" },
-  ended: { label: "Ended", cls: "bg-neutral-100 text-olive-300" },
+  ended: { label: "Ended — no valid bid", cls: "bg-neutral-100 text-olive-300" },
   cancelled: { label: "Cancelled", cls: "bg-neutral-100 text-olive-300 line-through" },
 };
 
@@ -41,6 +44,7 @@ export default function FarmerDashboard() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [toast, setToast] = useState(null);
 
   // Profile (masked), own listings and reference prices all come from the API.
@@ -196,11 +200,22 @@ export default function FarmerDashboard() {
           </p>
         ) : (
           <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((l) => <ListingCard key={l.id} l={l} now={now} ref_={refPrices[l.crop]} onCancel={cancel} />)}
+            {visible.map((l) => <ListingCard key={l.id} l={l} now={now} ref_={refPrices[l.crop]} onCancel={cancel} onEdit={setEditing} />)}
           </div>
         )}
       </main>
       <Footer />
+      {editing && (
+        <EditListingModal
+          listing={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(updated) => {
+            setListings((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+            setEditing(null);
+            setToast({ kind: "ok", text: "Listing updated." });
+          }}
+        />
+      )}
       {adding && <AddListingModal refPrices={refPrices} defaultDistrict={session.district} onClose={() => setAdding(false)} onCreated={onCreated} />}
 
       {toast && (
@@ -217,7 +232,7 @@ export default function FarmerDashboard() {
   );
 }
 
-function ListingCard({ l, now, ref_, onCancel }) {
+function ListingCard({ l, now, ref_, onCancel, onEdit }) {
   const st = statusOf(l, now);
   const isOpen = st === "open" || st === "ending";
 
@@ -254,11 +269,21 @@ function ListingCard({ l, now, ref_, onCancel }) {
           )}
           {l.highest_bid != null && (
             <>
-              <dt className="text-olive-300">Highest bid</dt>
+              <dt className="text-olive-300">{l.status === "SOLD" ? "Winning bid" : "Highest bid"}</dt>
               <dd className="text-right font-semibold text-rust-400">Rs {l.highest_bid.toLocaleString("en-PK")}</dd>
             </>
           )}
         </dl>
+
+        {l.winner && (
+          <div className="mt-3 rounded-lg border border-sage-200 bg-sage-50 px-3 py-2 text-sm text-olive-400">
+            <p className="flex items-center gap-1.5 font-semibold"><Trophy size={14} /> Sold to {l.winner.name}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-olive-400/80">
+              <Phone size={13} /> <span className="font-mono">{formatPhone(l.winner.phone)}</span> · {l.winner.district}
+            </p>
+            <p className="mt-1 text-xs text-olive-400/60">Contact details are shared only between you and the winning buyer.</p>
+          </div>
+        )}
 
         <div className="mt-4 rounded-lg bg-farm-sand px-3 py-2 text-sm">
           <div className="flex items-center justify-between">
@@ -277,9 +302,10 @@ function ListingCard({ l, now, ref_, onCancel }) {
         </div>
 
         {isOpen && l.bid_count === 0 && (
-          <button onClick={() => onCancel(l)} className="mt-3 self-end text-xs font-medium text-rust-400 hover:underline">
-            Cancel listing
-          </button>
+          <div className="mt-3 flex justify-end gap-4 text-xs font-medium">
+            <button onClick={() => onEdit(l)} className="text-olive-400 hover:underline">Edit</button>
+            <button onClick={() => onCancel(l)} className="text-rust-400 hover:underline">Cancel listing</button>
+          </div>
         )}
       </div>
     </article>
