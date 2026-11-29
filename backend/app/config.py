@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     max_body_bytes: int = 3 * 1024 * 1024  # largest request accepted (2 MB image + form fields)
 
+    # Outgoing email for one-time codes (see app/mailer.py)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+
     otp_minutes: int = 5
     otp_max_attempts: int = 3
     otp_resend_seconds: int = 30
