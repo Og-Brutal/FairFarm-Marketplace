@@ -22,9 +22,12 @@ export default function LoginSidePanel() {
         transition={{ delay: 0.3, duration: 0.6 }}
         className="relative z-10 px-12 text-center"
       >
-        <Image src="/logo.png" alt="FairFarm" width={192} height={192} priority className="mx-auto mb-8 h-48 w-48 object-contain" />
-        <h2 className="mb-4 font-serif text-3xl text-sage-200">Welcome Back, Farmer</h2>
-        <p className="mx-auto max-w-sm text-sage-200/60">
+        {/* the logo's dark-green wordmark is unreadable on olive, so it sits on a light badge */}
+        <div className="mx-auto mb-8 flex h-60 w-60 items-center justify-center rounded-[2.5rem] bg-farm-cream shadow-xl ring-8 ring-sage-200/20">
+          <Image src="/logo.png" alt="FairFarm" width={192} height={192} priority className="h-48 w-48 object-contain" />
+        </div>
+        <h2 className="mb-4 font-serif text-3xl text-farm-cream">Welcome Back, Farmer</h2>
+        <p className="mx-auto max-w-sm text-sage-100">
           Access your marketplace, manage your listings, and track your bids — all in one place.
         </p>
 
@@ -37,8 +40,8 @@ export default function LoginSidePanel() {
               transition={{ delay: 0.6 + i * 0.1 }}
               className="text-center"
             >
-              <p className="text-2xl font-bold text-sage-200">{s.val}</p>
-              <p className="text-xs text-sage-200/50">{s.label}</p>
+              <p className="text-2xl font-bold text-farm-cream">{s.val}</p>
+              <p className="text-xs text-sage-200">{s.label}</p>
             </motion.div>
           ))}
         </div>
