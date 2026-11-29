@@ -71,4 +71,4 @@ export function useSession() {
   return useSyncExternalStore(subscribe, () => user, () => undefined);
 }
 
-export const homeFor = (role) => (role === "officer" ? "/officer" : "/farmer");
+export const homeFor = (role) => ({ officer: "/officer", buyer: "/buyer" })[role] || "/farmer";

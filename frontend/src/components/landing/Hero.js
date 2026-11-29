@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight, BarChart3, ShieldCheck, Users } from "lucide-react";
-import { useSession } from "@/lib/session";
+import { homeFor, useSession } from "@/lib/session";
 
 const STATS = [
   { icon: BarChart3, label: "Active Listings", value: "2,400+" },
@@ -58,7 +58,7 @@ export default function Hero() {
 
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }} className="flex flex-wrap gap-4">
               {session ? (
-                <Link href="/farmer" className="ff-btn-primary text-base">
+                <Link href={homeFor(session.role)} className="ff-btn-primary text-base">
                   Enter Marketplace <ArrowRight size={18} />
                 </Link>
               ) : (

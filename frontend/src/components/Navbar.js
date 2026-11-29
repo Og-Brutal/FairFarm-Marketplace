@@ -8,6 +8,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { LogOut, Menu, User, X } from "lucide-react";
 import { homeFor, signOut, useSession } from "@/lib/session";
 
+const ROLE_NAMES = { farmer: "Farmer", buyer: "Buyer", officer: "Market Officer" };
+
 // Which landing section is in view (scroll-spy). Only used on "/".
 function useActiveSection(enabled) {
   const [active, setActive] = useState("home");
@@ -53,6 +55,7 @@ export default function Navbar() {
     : pathname === "/officer/prices" ? "prices"
     : pathname === "/officer" ? "officer"
     : pathname === "/farmer" ? "farmer"
+    : pathname === "/buyer" ? "buyer"
     : "";
 
   // Signed-in users only see their own app links; the landing-page links are for visitors.
@@ -62,7 +65,9 @@ export default function Navbar() {
           { id: "officer", label: "Officer Dashboard", href: "/officer" },
           { id: "prices", label: "Price Board", href: "/officer/prices" },
         ]
-      : [{ id: "farmer", label: "Farmer Dashboard", href: "/farmer" }]
+      : session.role === "buyer"
+        ? [{ id: "buyer", label: "Marketplace", href: "/buyer" }]
+        : [{ id: "farmer", label: "Farmer Dashboard", href: "/farmer" }]
     : [
         { id: "home", label: "Home", href: "/" },
         { id: "how-it-works", label: "How It Works", href: "/#how-it-works" },
@@ -124,7 +129,7 @@ export default function Navbar() {
                       <User size={14} />
                     </div>
                     <span className="font-semibold">{session.name}</span>
-                    <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-rust-400">{session.role === "officer" ? "Market Officer" : "Farmer"}</span>
+                    <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-rust-400">{ROLE_NAMES[session.role]}</span>
                   </div>
                   <button onClick={handleLogout} className="flex items-center gap-1 text-sm font-medium text-rust-400 transition-colors hover:text-rust-500">
                     <LogOut size={16} /> Logout
@@ -201,7 +206,7 @@ export default function Navbar() {
                       </div>
                       <div>
                         <p className="font-medium text-olive-400">{session.name}</p>
-                        <p className="text-xs font-medium text-rust-400">{session.role === "officer" ? "Market Officer" : "Farmer"}</p>
+                        <p className="text-xs font-medium text-rust-400">{ROLE_NAMES[session.role]}</p>
                       </div>
                     </div>
                     <button onClick={handleLogout} className="ff-btn-outline w-full text-sm">
