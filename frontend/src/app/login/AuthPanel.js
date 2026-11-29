@@ -9,7 +9,7 @@ import {
 import OtpStep from "@/components/OtpStep";
 import { homeFor, setSignedIn, useSession } from "@/lib/session";
 import { get, post } from "@/lib/api";
-import { DISTRICTS } from "@/lib/mockData";
+import { DISTRICTS } from "@/lib/options";
 import {
   CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, normalizePhone, passwordChecks, passwordScore,
 } from "@/lib/validation";
