@@ -5,6 +5,9 @@
 // httpOnly + SameSite=Strict and no CORS is needed.
 const BACKEND_URL = process.env.BACKEND_URL || "http://127.0.0.1:8000";
 const isDev = process.env.NODE_ENV === "development";
+// Set HTTPS=true when the site is served over HTTPS (e.g. a real domain). It turns on
+// HSTS and upgrade-insecure-requests, which would break plain http://localhost.
+const isHttps = process.env.HTTPS === "true";
 
 // Content Security Policy. Pages are statically prerendered, so a per-request
 // nonce isn't possible; Next's documented "without nonces" policy is used
@@ -23,7 +26,7 @@ const csp = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  ...(isDev ? [] : ["upgrade-insecure-requests"]),
+  ...(isHttps ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const securityHeaders = [
@@ -32,7 +35,7 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
-  ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]),
+  ...(isHttps ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
 ];
 
 const nextConfig = {
