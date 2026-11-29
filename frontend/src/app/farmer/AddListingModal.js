@@ -20,9 +20,14 @@ export default function AddListingModal({ refPrices, defaultDistrict, onClose, o
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
 
-  // focus first field, close on Escape
+  // focus the first field once, on open (not on every parent re-render, or it
+  // would keep yanking focus back here while you fill the form)
   useEffect(() => {
     first.current?.focus();
+  }, []);
+
+  // close on Escape
+  useEffect(() => {
     const onKey = (e) => e.key === "Escape" && !busy && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

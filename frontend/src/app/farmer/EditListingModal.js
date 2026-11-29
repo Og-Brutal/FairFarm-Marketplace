@@ -19,8 +19,12 @@ export default function EditListingModal({ listing, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const first = useRef(null);
 
+  // focus the first field once, on open — not on every parent re-render
   useEffect(() => {
     first.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const onKey = (e) => e.key === "Escape" && !busy && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

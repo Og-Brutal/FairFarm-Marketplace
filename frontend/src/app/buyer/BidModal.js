@@ -13,8 +13,13 @@ export default function BidModal({ listing, refPrice, now, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
 
+  // focus the amount field once, on open — not on every parent re-render (the
+  // shared 1-second clock re-renders the parent, which would steal focus back)
   useEffect(() => {
     input.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const onKey = (e) => e.key === "Escape" && !busy && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
