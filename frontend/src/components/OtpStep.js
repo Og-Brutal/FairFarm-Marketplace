@@ -75,13 +75,13 @@ export default function OtpStep({ challenge, onVerify, onResend, onCancel }) {
   return (
     <form onSubmit={verify} className="space-y-5">
       <div>
-        <h2 className="font-serif text-3xl text-olive-400">Verify your phone</h2>
-        <p className="mt-1 text-sm text-olive-400/60">We sent a 6-digit code to {challenge.phone_hint}.</p>
+        <h2 className="font-serif text-3xl text-olive-400">Verify your email</h2>
+        <p className="mt-1 text-sm text-olive-400/60">We sent a 6-digit code to {challenge.sent_to}. Check your inbox (and spam folder).</p>
       </div>
 
       {challenge.dev_otp && (
         <div className="rounded-lg border border-dashed border-olive-200 bg-olive-50 px-4 py-3 text-sm text-olive-400">
-          <span className="font-semibold">Mock SMS (development only):</span> your FairFarm code is{" "}
+          <span className="font-semibold">Development mode:</span> your FairFarm code is{" "}
           <span className="font-mono font-bold tracking-widest">{challenge.dev_otp}</span>
         </div>
       )}

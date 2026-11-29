@@ -71,6 +71,11 @@ export function maskCnic(c) {
   return /^\d{5}-\d{7}-\d$/.test(c || "") ? `${c.slice(0, 5)}-•••••••-${c.slice(-1)}` : "•••";
 }
 
+export function maskEmail(e) {
+  const [local, domain] = String(e || "").split("@");
+  return domain ? `${local.slice(0, 2)}•••@${domain}` : "•••";
+}
+
 export function formatPhone(p) {
   const d = String(p || "").replace(/\D/g, "");
   return d.length === 11 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;

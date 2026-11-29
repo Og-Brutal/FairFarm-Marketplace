@@ -1,17 +1,17 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Check, Clock, Eye, EyeOff, IdCard, ImageUp, Lock, Mail, MapPin, Phone, ShieldAlert, ShieldCheck, Sprout, User,
+  Check, Clock, Eye, EyeOff, IdCard, ImageUp, Lock, Mail, MapPin, ShieldAlert, ShieldCheck, Sprout, User,
 } from "lucide-react";
 import OtpStep from "@/components/OtpStep";
 import { homeFor, setSignedIn, useSession } from "@/lib/session";
 import { get, post } from "@/lib/api";
 import { DISTRICTS } from "@/lib/options";
 import {
-  CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, isCommonPassword, normalizePhone, passwordChecks, passwordScore, passwordStrength,
+  CNIC_RE, NAME_RE, checkImage, formatCnic, isCommonPassword, passwordChecks, passwordScore, passwordStrength,
 } from "@/lib/validation";
 
 const ROLE_LABEL = { farmer: "Farmer", buyer: "Buyer", officer: "Market Officer" };
@@ -31,7 +31,25 @@ function Label({ children, className = "" }) {
 }
 
 function FieldError({ children }) {
-  return children ? <p className="mt-1 text-xs text-red-500">{children}</p> : null;
+  return children ? <p data-field-error className="mt-1 text-xs text-red-500">{children}</p> : null;
+}
+
+const FIELD_LABELS = {
+  name: "Full name", email: "Email", cnic: "CNIC", district: "District", password: "Password",
+  confirm: "Confirm password", doc: "CNIC photo", terms: "Terms",
+};
+
+// After a failed submit on a long form, the field errors can be off-screen, so the
+// user sees "nothing happen". Bring the first problem into view and focus it.
+function revealFirstError(form) {
+  // runs after React has rendered the new error messages
+  setTimeout(() => {
+    const first = form?.querySelector("[data-field-error]");
+    if (!first) return;
+    first.scrollIntoView({ behavior: "smooth", block: "center" });
+    const field = first.parentElement?.querySelector("input, select, textarea");
+    field?.focus({ preventScroll: true });
+  }, 0);
 }
 
 export default function AuthPanel() {
@@ -67,16 +85,18 @@ export default function AuthPanel() {
   }
 
   // Throws ApiError on a wrong/expired code; OtpStep shows the message.
+  // Signed in: show the welcome screen, then go to the role's dashboard.
+  function finishSignIn(user) {
+    setWho(user);
+    setStep("success");
+    setSignedIn(user);
+    setTimeout(() => router.push(homeFor(user.role)), 1200);
+  }
+
+  // The emailed code confirms the email address, and signs the user in.
   async function verifyCode(code) {
     const r = await post("/auth/verify-otp", { challenge_id: challenge.challenge_id, code });
-    setWho(r.user);
-    if (r.purpose === "login") {
-      setStep("success");
-      setSignedIn(r.user);
-      setTimeout(() => router.push(homeFor(r.user.role)), 1000);
-    } else {
-      setStep("pending");
-    }
+    finishSignIn(r.user);
   }
 
   async function resendCode() {
@@ -106,7 +126,7 @@ export default function AuthPanel() {
               mode === "login" ? "bg-white font-semibold text-olive-400 shadow-sm" : "text-olive-400/70 hover:text-olive-400"
             }`}
           >
-            Demo Sign In (Role-Based)
+            Sign In
           </button>
           <button
             type="button"
@@ -143,6 +163,11 @@ export default function AuthPanel() {
             <p className="mx-auto max-w-xs text-sm text-olive-400/60">
               Role recognized: <strong className="text-rust-400">{ROLE_LABEL[who.role]}</strong>. Redirecting to your dashboard…
             </p>
+            {who.status === "PENDING_VERIFICATION" && (
+              <p className="mx-auto mt-3 max-w-xs rounded-lg bg-farm-wheat/50 px-3 py-2 text-xs text-farm-soil">
+                Email verified ✓ — a market officer will now check your CNIC before you can {who.role === "buyer" ? "bid" : "list crops"}.
+              </p>
+            )}
           </motion.div>
         )}
 
@@ -163,7 +188,7 @@ export default function AuthPanel() {
 
         {step === "form" && mode === "login" && (
           <motion.div key="login" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}>
-            <SignInForm onChallenge={startOtp} />
+            <SignInForm onChallenge={startOtp} onSignedIn={finishSignIn} />
           </motion.div>
         )}
 
@@ -179,7 +204,7 @@ export default function AuthPanel() {
 
 const DEMO_EMOJI = { farmer: "👨‍🌾", buyer: "🧾", officer: "🛡️" };
 
-function SignInForm({ onChallenge }) {
+function SignInForm({ onChallenge, onSignedIn }) {
   // Demo users come from the backend's development-only endpoint, so no
   // password is ever compiled into the frontend bundle.
   const [demos, setDemos] = useState([]);
@@ -225,16 +250,19 @@ function SignInForm({ onChallenge }) {
     if (lockLeft > 0 || busy) return;
     const id = identifier.trim();
     const er = {};
-    if (!id) er.identifier = "Email or phone is required.";
+    if (!id) er.identifier = "Email is required."; 
     else if (id.length > 120) er.identifier = "Too long.";
-    else if (!EMAIL_RE.test(id) && !PHONE_RE.test(id)) er.identifier = "Enter a valid email or a phone like 0300-1234567.";
+    else if (!EMAIL_RE.test(id)) er.identifier = "Enter a valid email address.";
     if (!password) er.password = "Password is required.";
     setErrors(er);
     if (Object.keys(er).length) return;
 
     setBusy(true);
     try {
-      onChallenge(await post("/auth/login", { identifier: id, password }));
+      const r = await post("/auth/login", { identifier: id, password });
+      // verified email → signed in by password; unverified → a code was just emailed
+      if (r.otp_required) onChallenge(r);
+      else onSignedIn(r.user);
     } catch (err) {
       setPassword("");
       if (err.status === 429) {
@@ -278,9 +306,9 @@ function SignInForm({ onChallenge }) {
       )}
 
       <div>
-        <Label>Email or Phone Number</Label>
+        <Label>Email</Label>
         <IconInput icon={Mail} value={identifier} onChange={(e) => setIdentifier(e.target.value)} error={errors.identifier}
-          placeholder="farmer@fairfarm.pk or 0300-1234567" autoComplete="username" maxLength={100} />
+          type="email" placeholder="you@example.com" autoComplete="username" maxLength={120} />
         <FieldError>{errors.identifier}</FieldError>
       </div>
 
@@ -316,16 +344,17 @@ function SignInForm({ onChallenge }) {
       >
         {lockLeft > 0 ? `Locked · try again in ${lockLeft}s` : busy ? "Checking…" : demos.length ? `Sign In as ${roleLabel}` : "Sign In"}
       </motion.button>
-      <p className="text-center text-xs text-olive-400/50">A one-time code will be sent to your phone after this step.</p>
+      <p className="text-center text-xs text-olive-400/50">New here? Register first — we email you a code once to verify your address.</p>
     </form>
   );
 }
 
 function RegisterForm({ onChallenge }) {
-  const [f, setF] = useState({ role: "farmer", name: "", phone: "", cnic: "", district: DISTRICTS[0], password: "", confirm: "", terms: false });
+  const [f, setF] = useState({ role: "farmer", name: "", email: "", cnic: "", district: DISTRICTS[0], password: "", confirm: "", terms: false });
   const [doc, setDoc] = useState(null); // { url, name }
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  const formRef = useRef(null);
 
   useEffect(() => () => doc && URL.revokeObjectURL(doc.url), [doc]);
 
@@ -353,7 +382,7 @@ function RegisterForm({ onChallenge }) {
     if (busy) return;
     const er = {};
     if (!NAME_RE.test(f.name.trim())) er.name = "Use letters only (2–60 characters).";
-    if (!PHONE_RE.test(f.phone.trim())) er.phone = "Format: 03XX-XXXXXXX";
+    if (!EMAIL_RE.test(f.email.trim()) || f.email.trim().length > 120) er.email = "Enter a valid email, e.g. name@example.com";
     if (!CNIC_RE.test(f.cnic)) er.cnic = "Format: 12345-1234567-1";
     if (!DISTRICTS.includes(f.district)) er.district = "Choose your district.";
     if (isCommonPassword(f.password)) er.password = "This password is too common. Choose another one.";
@@ -361,12 +390,17 @@ function RegisterForm({ onChallenge }) {
     if (f.confirm !== f.password) er.confirm = "Passwords do not match.";
     if (!doc) er.doc = "Upload a photo of your CNIC.";
     if (!f.terms) er.terms = "You must accept the terms.";
-    setErrors(er);
-    if (Object.keys(er).length) return;
+    if (Object.keys(er).length) {
+      const names = Object.keys(er).map((k) => FIELD_LABELS[k]).join(", ");
+      setErrors({ ...er, form: `Please fix ${Object.keys(er).length === 1 ? "this field" : "these fields"}: ${names}.` });
+      revealFirstError(formRef.current);
+      return;
+    }
+    setErrors({});
     const fd = new FormData();
     fd.append("role", f.role);
     fd.append("name", f.name.trim());
-    fd.append("phone", normalizePhone(f.phone));
+    fd.append("email", f.email.trim().toLowerCase());
     fd.append("cnic", f.cnic);
     fd.append("district", f.district);
     fd.append("password", f.password);
@@ -377,13 +411,14 @@ function RegisterForm({ onChallenge }) {
     } catch (err) {
       // server-side validation messages map back onto the same fields
       setErrors({ ...err.fields, doc: err.fields?.cnic_photo, form: err.message });
+      revealFirstError(formRef.current);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4">
+    <form ref={formRef} onSubmit={submit} noValidate className="space-y-4">
       <div>
         <Label>I want to *</Label>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account type">
@@ -422,12 +457,14 @@ function RegisterForm({ onChallenge }) {
         <FieldError>{errors.name}</FieldError>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <Label>Phone (SMS OTP) *</Label>
-          <IconInput icon={Phone} value={f.phone} onChange={set("phone")} error={errors.phone} placeholder="0300-1234567" inputMode="tel" maxLength={12} />
-          <FieldError>{errors.phone}</FieldError>
-        </div>
+      <div>
+        <Label>Email *</Label>
+        <IconInput icon={Mail} type="email" value={f.email} onChange={set("email")} error={errors.email}
+          placeholder="you@example.com" autoComplete="email" maxLength={120} />
+        <FieldError>{errors.email}</FieldError>
+      </div>
+
+      <div>
         <div>
           <Label>CNIC *</Label>
           <IconInput icon={IdCard} value={f.cnic} onChange={(e) => setF({ ...f, cnic: formatCnic(e.target.value) })} error={errors.cnic}
