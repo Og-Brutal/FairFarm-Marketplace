@@ -1,20 +1,28 @@
-"""Development seed data. Runs only when the users table is empty and never in production."""
+"""Development seed data. Each part runs only when its table is empty, and never in production."""
+
+import random
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import User
+from .models import Bid, Listing, PriceEntry, User
 from .security import hash_password
 
+# Latest reference price per crop (PKR / 40kg) and its weekly drift for the seed history
+BASE_PRICES = {
+    "Wheat": (3900, 35), "Rice (Basmati)": (9800, -60), "Cotton": (8450, 45),
+    "Sugarcane": (475, 2), "Maize": (2650, 30), "Potato": (2200, -50),
+}
+SEED_DISTRICTS = {"Faisalabad": 0, "Lahore": 1.5, "Multan": -2}  # % offset per district
+WEEKS = 8
 
-def seed(db: Session) -> None:
+
+def _seed_users(db: Session) -> None:
     s = get_settings()
-    if not s.is_dev or db.scalar(select(func.count(User.id))):
-        return
-
     farmer_pw = hash_password(s.seed_farmer_password)
-    users = [
+    db.add_all([
         User(name="Ahmed Khan", phone="03001234567", email="farmer@fairfarm.pk", cnic="35202-1234567-1",
              district="Faisalabad", role="farmer", status="VERIFIED", phone_verified=True, password_hash=farmer_pw),
         User(name="Tariq Mahmood", phone="03219988776", email="officer@fairfarm.pk", cnic="35201-5554321-9",
@@ -24,6 +32,56 @@ def seed(db: Session) -> None:
              district="Multan", role="farmer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=farmer_pw),
         User(name="Bilal Ahmed", phone="03334567890", email=None, cnic="35401-2468135-7",
              district="Okara", role="farmer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=farmer_pw),
-    ]
-    db.add_all(users)
+    ])
     db.commit()
+
+
+def _seed_prices(db: Session, officer: User) -> None:
+    now = datetime.now(timezone.utc)
+    rng = random.Random(42)
+    entries = []
+    for week in range(WEEKS - 1, -1, -1):  # oldest first, so ids grow with time
+        when = now - timedelta(days=7 * week, hours=rng.randint(0, 5))
+        for crop, (latest, drift) in BASE_PRICES.items():
+            base = latest - drift * week
+            for district, pct in SEED_DISTRICTS.items():
+                noise = rng.uniform(-0.6, 0.6)
+                price = round(base * (1 + (pct + noise) / 100))
+                entries.append(PriceEntry(crop=crop, district=district, price=price, note="Weekly mandi rate",
+                                          published_by=officer.id, published_at=when))
+    db.add_all(entries)
+    db.commit()
+
+
+def _seed_listings(db: Session, farmer: User) -> None:
+    now = datetime.now(timezone.utc)
+    rng = random.Random(7)
+    rows = [
+        # crop, qty, unit, grade, min_price, district, hours until deadline, status, bids, description
+        ("Wheat", 120, "40kg (maund)", "A", 3850, "Faisalabad", 26, "OPEN", 7, "Clean, dry wheat from this season. Stored in a covered godown."),
+        ("Maize", 80, "40kg (maund)", "B", 2550, "Okara", 0.8, "OPEN", 3, "Yellow maize, machine-shelled."),
+        ("Potato", 40, "100kg bag", "A", 5200, "Sahiwal", 5, "OPEN", 11, "Cardinal variety, graded and bagged."),
+        ("Cotton", 25, "40kg (maund)", "B", 8300, "Multan", -30, "SOLD", 5, "Seed cotton (phutti), hand-picked."),
+        ("Rice (Basmati)", 60, "40kg (maund)", "A", 9600, "Sheikhupura", -3, "OPEN", 0, "Super Basmati, aged six months."),
+    ]
+    for crop, qty, unit, grade, minp, district, hours, st, nbids, desc in rows:
+        ends = now + timedelta(hours=hours)
+        listing = Listing(farmer_id=farmer.id, crop=crop, quantity=qty, unit=unit, grade=grade, min_price=minp,
+                          district=district, description=desc, status=st, ends_at=ends,
+                          created_at=min(now, ends) - timedelta(hours=48))
+        listing.bids = [Bid(amount=minp + rng.randint(0, 40) * 10) for _ in range(nbids)]
+        db.add(listing)
+    db.commit()
+
+
+def seed(db: Session) -> None:
+    if not get_settings().is_dev:
+        return
+    if not db.scalar(select(func.count(User.id))):
+        _seed_users(db)
+    officer = db.scalar(select(User).where(User.email == "officer@fairfarm.pk"))
+    farmer = db.scalar(select(User).where(User.email == "farmer@fairfarm.pk"))
+    if officer and not db.scalar(select(func.count(PriceEntry.id))):
+        _seed_prices(db, officer)
+    if farmer and not db.scalar(select(func.count(Listing.id))):
+        _seed_listings(db, farmer)

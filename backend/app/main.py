@@ -9,8 +9,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import get_settings
-from .db import Base, SessionLocal, engine
-from .routers import auth, users
+from . import db as dbmod
+from .db import Base, install_triggers
+from .routers import auth, listings, prices, users
 from .seed import seed
 
 log = logging.getLogger("fairfarm")
@@ -18,8 +19,9 @@ log = logging.getLogger("fairfarm")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(engine)
-    with SessionLocal() as db:
+    Base.metadata.create_all(dbmod.engine)
+    install_triggers(dbmod.engine)
+    with dbmod.SessionLocal() as db:
         seed(db)
     yield
 
@@ -77,3 +79,5 @@ def health():
 
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(listings.router)
+app.include_router(prices.router)
