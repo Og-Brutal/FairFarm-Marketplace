@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+/* FairFarm theme — ported from brand/tailwind.config.js to Tailwind v4 tokens */
+@theme {
+  --color-sage-50: #f0f5eb;
+  --color-sage-100: #e3edda;
+  --color-sage-200: #d1e2c4;
+  --color-sage-300: #b8d1a3;
+  --color-sage-400: #9abc82;
+  --color-sage-500: #7da863;
+
+  --color-neutral-warm: #cfceca;
+  --color-neutral-100: #e8e7e5;
+  --color-neutral-200: #cfceca;
+  --color-neutral-300: #b5b4b0;
+
+  --color-rust-50: #f7ede8;
+  --color-rust-100: #e8c8bb;
+  --color-rust-200: #c47a62;
+  --color-rust-300: #a65638;
+  --color-rust-400: #853d25;
+  --color-rust-500: #6b3120;
+  --color-rust-600: #52261a;
+
+  --color-olive-50: #eeedde;
+  --color-olive-100: #d4d3a9;
+  --color-olive-200: #8a8a4d;
+  --color-olive-300: #6e6e38;
+  --color-olive-400: #555424;
+  --color-olive-500: #3c3b1a;
+  --color-olive-600: #2a2912;
+
+  --color-farm-cream: #faf8f5;
+  --color-farm-sand: #f2efe8;
+  --color-farm-wheat: #e8dcc8;
+  --color-farm-soil: #3d2c1e;
+
+  --font-sans: var(--font-outfit), system-ui, sans-serif;
+  --font-serif: var(--font-dm-serif), Georgia, serif;
+
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-float-slow: float 8s ease-in-out infinite;
+  --animate-pulse-slow: pulse 4s ease-in-out infinite;
+  --animate-ticker: ticker 40s linear infinite;
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+  }
+  @keyframes ticker {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+}
+
+@utility bg-field-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23D1E2C4' fill-opacity='0.15'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body {
+    background-color: var(--color-farm-cream);
+    color: var(--color-farm-soil);
+    overflow-x: hidden;
+  }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-track { background: var(--color-farm-sand); }
+  ::-webkit-scrollbar-thumb { background: var(--color-neutral-200); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-olive-400); }
+}
+
+@utility ff-btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-rust-400 px-6 py-3 font-medium text-white
+         transition-colors duration-200 hover:bg-rust-500 disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility ff-btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-olive-400 px-6 py-3 font-medium text-white
+         transition-colors duration-200 hover:bg-olive-500 disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility ff-btn-outline {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border-2 border-rust-400 px-6 py-3 font-medium text-rust-400
+         transition-colors duration-200 hover:bg-rust-400 hover:text-white;
+}
+@utility ff-card {
+  @apply rounded-xl border border-sage-100 bg-white shadow-sm;
+}
+@utility ff-input {
+  @apply w-full rounded-lg border border-neutral-200 bg-white px-4 py-3 text-farm-soil placeholder:text-neutral-300
+         transition-colors duration-200 focus:border-sage-300 focus:outline-none focus:ring-2 focus:ring-sage-200;
+}
+@utility section-padding {
+  @apply mx-auto max-w-7xl px-4 sm:px-6 lg:px-8;
+}
