@@ -14,7 +14,7 @@ import {
   CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, isCommonPassword, normalizePhone, passwordChecks, passwordScore, passwordStrength,
 } from "@/lib/validation";
 
-const ROLE_LABEL = { farmer: "Farmer", officer: "Market Officer" };
+const ROLE_LABEL = { farmer: "Farmer", buyer: "Buyer", officer: "Market Officer" };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function IconInput({ icon: Icon, error, className = "", ...props }) {
@@ -86,7 +86,7 @@ export default function AuthPanel() {
   const heading =
     mode === "login"
       ? { title: "Sign In", sub: "Access your FairFarm marketplace account" }
-      : { title: "Join FairFarm", sub: "Register as a farmer and start selling directly to buyers" };
+      : { title: "Join FairFarm", sub: "Register as a farmer to sell, or as a buyer to bid on fresh produce" };
 
   return (
     <div className="w-full max-w-md">
@@ -117,7 +117,7 @@ export default function AuthPanel() {
               mode === "register" ? "bg-white font-semibold text-rust-400 shadow-sm" : "text-olive-400/70 hover:text-olive-400"
             }`}
           >
-            <Sprout size={15} /> New Farmer Registration
+            <Sprout size={15} /> New Registration
           </button>
         </div>
       )}
@@ -155,7 +155,7 @@ export default function AuthPanel() {
             <p className="text-sm text-olive-400/60">
               Thanks, {who.name}. Your account status is{" "}
               <span className="rounded bg-farm-wheat px-2 py-0.5 font-mono text-xs font-semibold text-farm-soil">PENDING_VERIFICATION</span>. A
-              market officer will verify your CNIC before you can list crops.
+              market officer will verify your CNIC before you can {who.role === "buyer" ? "place bids" : "list crops"}.
             </p>
             <button onClick={() => switchMode("login")} className="ff-btn-outline w-full">Back to Sign In</button>
           </motion.div>
@@ -177,7 +177,7 @@ export default function AuthPanel() {
   );
 }
 
-const DEMO_EMOJI = { farmer: "👨‍🌾", officer: "🛡️" };
+const DEMO_EMOJI = { farmer: "👨‍🌾", buyer: "🧾", officer: "🛡️" };
 
 function SignInForm({ onChallenge }) {
   // Demo users come from the backend's development-only endpoint, so no
@@ -257,7 +257,7 @@ function SignInForm({ onChallenge }) {
             <ShieldCheck size={14} className="text-rust-400" />
             Select Demo User Role (development only):
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             {demos.map((d) => (
               <button
                 key={d.role}
@@ -322,7 +322,7 @@ function SignInForm({ onChallenge }) {
 }
 
 function RegisterForm({ onChallenge }) {
-  const [f, setF] = useState({ name: "", phone: "", cnic: "", district: DISTRICTS[0], password: "", confirm: "", terms: false });
+  const [f, setF] = useState({ role: "farmer", name: "", phone: "", cnic: "", district: DISTRICTS[0], password: "", confirm: "", terms: false });
   const [doc, setDoc] = useState(null); // { url, name }
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
@@ -364,6 +364,7 @@ function RegisterForm({ onChallenge }) {
     setErrors(er);
     if (Object.keys(er).length) return;
     const fd = new FormData();
+    fd.append("role", f.role);
     fd.append("name", f.name.trim());
     fd.append("phone", normalizePhone(f.phone));
     fd.append("cnic", f.cnic);
@@ -383,13 +384,34 @@ function RegisterForm({ onChallenge }) {
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      <div>
+        <Label>I want to *</Label>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account type">
+          {[["farmer", "👨‍🌾", "Sell my crops", "Farmer"], ["buyer", "🧾", "Buy & bid on crops", "Buyer / trader"]].map(([r, icon, title, sub]) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={f.role === r}
+              onClick={() => setF({ ...f, role: r })}
+              className={`rounded-lg border p-3 text-left text-sm transition-colors ${
+                f.role === r ? "border-rust-400 bg-white text-rust-400 shadow-sm" : "border-sage-200 bg-white/60 text-olive-400 hover:bg-white"
+              }`}
+            >
+              <span className="block font-semibold">{icon} {title}</span>
+              <span className="block text-xs text-olive-400/70">{sub}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="flex items-start gap-2.5 rounded-lg border border-rust-200 bg-rust-50 px-4 py-3 text-xs text-rust-600">
         <ShieldAlert size={18} className="mt-0.5 shrink-0 text-rust-500" />
         <div>
-          <strong>Farmer KYC Registration:</strong>
+          <strong>KYC verification:</strong>
           <p className="mt-0.5 text-rust-500/80">
-            New farmers start in <span className="font-semibold text-rust-600">PENDING VERIFICATION</span> status. A market officer checks
-            your CNIC before you can list crops.
+            New accounts start in <span className="font-semibold text-rust-600">PENDING VERIFICATION</span> status. A market officer checks
+            your CNIC before you can {f.role === "buyer" ? "place bids" : "list crops"}.
           </p>
         </div>
       </div>
@@ -478,7 +500,7 @@ function RegisterForm({ onChallenge }) {
       {errors.form && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">{errors.form}</p>}
 
       <motion.button type="submit" disabled={busy} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} className="ff-btn-primary mt-2 w-full !py-3 text-base">
-        {busy ? "Creating your account…" : "Submit Farmer Registration"}
+        {busy ? "Creating your account…" : f.role === "buyer" ? "Register as Buyer" : "Register as Farmer"}
       </motion.button>
     </form>
   );
