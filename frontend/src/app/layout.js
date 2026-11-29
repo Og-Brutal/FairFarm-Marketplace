@@ -1,6 +1,7 @@
 import { Outfit, DM_Serif_Display } from "next/font/google";
 import "./globals.css";
 import ServiceStatus from "@/components/ServiceStatus";
+import ScrollToTop from "@/components/ScrollToTop";
 
 const outfit = Outfit({
   variable: "--font-outfit",
@@ -25,8 +26,11 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${outfit.variable} ${dmSerif.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col font-sans">
+    // data-scroll-behavior: Next turns smooth scrolling off during page changes
+    <html lang="en" data-scroll-behavior="smooth" className={`${outfit.variable} ${dmSerif.variable} h-full antialiased`}>
+      {/* browser extensions (e.g. ColorZilla) add attributes to <body>; don't treat that as an app error */}
+      <body className="flex min-h-full flex-col font-sans" suppressHydrationWarning>
+        <ScrollToTop />
         {children}
         <ServiceStatus />
       </body>
