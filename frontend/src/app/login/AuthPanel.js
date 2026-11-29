@@ -7,14 +7,14 @@ import {
   Check, Clock, Eye, EyeOff, IdCard, ImageUp, Lock, Mail, MapPin, Phone, ShieldAlert, ShieldCheck, Sprout, User,
 } from "lucide-react";
 import OtpStep from "@/components/OtpStep";
-import { DEMO_USERS, signIn, useSession } from "@/lib/session";
+import { homeFor, setSignedIn, useSession } from "@/lib/session";
+import { get, post } from "@/lib/api";
 import { DISTRICTS } from "@/lib/mockData";
 import {
   CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, normalizePhone, passwordChecks, passwordScore,
 } from "@/lib/validation";
 
-const MAX_LOGIN_ATTEMPTS = 5;
-const LOCK_SECONDS = 60;
+const ROLE_LABEL = { farmer: "Farmer", officer: "Market Officer" };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function IconInput({ icon: Icon, error, className = "", ...props }) {
@@ -39,19 +39,21 @@ export default function AuthPanel() {
   const router = useRouter();
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "login");
   const [step, setStep] = useState("form"); // form | otp | success | pending
-  const [pendingUser, setPendingUser] = useState(null);
+  const [challenge, setChallenge] = useState(null); // OTP challenge from the server
+  const [who, setWho] = useState(null); // { name, role, ... } after OTP
   const session = useSession();
 
   // Next keeps this page's state alive in the client router cache. After the
   // user logs out and comes back, reset the old "Welcome" screen to the form.
   if (step === "success" && session === null) {
     setStep("form");
-    setPendingUser(null);
+    setWho(null);
+    setChallenge(null);
   }
 
   // Someone already signed in has no reason to be on /login.
   useEffect(() => {
-    if (session && step !== "success") router.replace("/farmer");
+    if (session && step !== "success") router.replace(homeFor(session.role));
   }, [session, step, router]);
 
   function switchMode(m) {
@@ -59,14 +61,26 @@ export default function AuthPanel() {
     setStep("form");
   }
 
-  function onVerified() {
-    if (mode === "login") {
+  function startOtp(ch) {
+    setChallenge(ch);
+    setStep("otp");
+  }
+
+  // Throws ApiError on a wrong/expired code; OtpStep shows the message.
+  async function verifyCode(code) {
+    const r = await post("/auth/verify-otp", { challenge_id: challenge.challenge_id, code });
+    setWho(r.user);
+    if (r.purpose === "login") {
       setStep("success");
-      signIn(pendingUser);
-      setTimeout(() => router.push("/farmer"), 1000);
+      setSignedIn(r.user);
+      setTimeout(() => router.push(homeFor(r.user.role)), 1000);
     } else {
       setStep("pending");
     }
+  }
+
+  async function resendCode() {
+    setChallenge(await post("/auth/resend-otp", { challenge_id: challenge.challenge_id }));
   }
 
   const heading =
@@ -111,7 +125,7 @@ export default function AuthPanel() {
       <AnimatePresence mode="wait">
         {step === "otp" && (
           <motion.div key="otp" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }}>
-            <OtpStep phone={pendingUser.phone} onCancel={() => setStep("form")} onVerified={onVerified} />
+            <OtpStep challenge={challenge} onVerify={verifyCode} onResend={resendCode} onCancel={() => setStep("form")} />
           </motion.div>
         )}
 
@@ -125,9 +139,9 @@ export default function AuthPanel() {
             >
               <Check size={36} className="text-olive-400" />
             </motion.div>
-            <h3 className="mb-2 font-serif text-2xl text-olive-400">Welcome, {pendingUser.name}!</h3>
+            <h3 className="mb-2 font-serif text-2xl text-olive-400">Welcome, {who.name}!</h3>
             <p className="mx-auto max-w-xs text-sm text-olive-400/60">
-              Role recognized: <strong className="text-rust-400">{pendingUser.roleLabel}</strong>. Redirecting to your dashboard…
+              Role recognized: <strong className="text-rust-400">{ROLE_LABEL[who.role]}</strong>. Redirecting to your dashboard…
             </p>
           </motion.div>
         )}
@@ -139,7 +153,7 @@ export default function AuthPanel() {
             </div>
             <h3 className="font-serif text-2xl text-olive-400">Registration received</h3>
             <p className="text-sm text-olive-400/60">
-              Thanks, {pendingUser.name}. Your account status is{" "}
+              Thanks, {who.name}. Your account status is{" "}
               <span className="rounded bg-farm-wheat px-2 py-0.5 font-mono text-xs font-semibold text-farm-soil">PENDING_VERIFICATION</span>. A
               market officer will verify your CNIC before you can list crops.
             </p>
@@ -149,13 +163,13 @@ export default function AuthPanel() {
 
         {step === "form" && mode === "login" && (
           <motion.div key="login" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }}>
-            <SignInForm onNext={(u) => { setPendingUser(u); setStep("otp"); }} />
+            <SignInForm onChallenge={startOtp} />
           </motion.div>
         )}
 
         {step === "form" && mode === "register" && (
           <motion.div key="register" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }}>
-            <RegisterForm onNext={(u) => { setPendingUser(u); setStep("otp"); }} />
+            <RegisterForm onChallenge={startOtp} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -163,14 +177,35 @@ export default function AuthPanel() {
   );
 }
 
-function SignInForm({ onNext }) {
-  const [selected, setSelected] = useState(DEMO_USERS[0]);
-  const [identifier, setIdentifier] = useState(DEMO_USERS[0].email);
-  const [password, setPassword] = useState(DEMO_USERS[0].password);
+const DEMO_EMOJI = { farmer: "👨‍🌾", officer: "🛡️" };
+
+function SignInForm({ onChallenge }) {
+  // Demo users come from the backend's development-only endpoint, so no
+  // password is ever compiled into the frontend bundle.
+  const [demos, setDemos] = useState([]);
+  const [selectedRole, setSelectedRole] = useState("farmer");
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
   const [errors, setErrors] = useState({});
-  const [fails, setFails] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [lockLeft, setLockLeft] = useState(0);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    get("/auth/demo-accounts", { signal: ctrl.signal })
+      .then((list) => {
+        setDemos(list);
+        const first = list[0];
+        if (first) {
+          setSelectedRole(first.role);
+          setIdentifier(first.identifier);
+          setPassword(first.password);
+        }
+      })
+      .catch(() => {}); // not available in production — the box just stays hidden
+    return () => ctrl.abort();
+  }, []);
 
   useEffect(() => {
     if (lockLeft <= 0) return;
@@ -178,71 +213,69 @@ function SignInForm({ onNext }) {
     return () => clearTimeout(t);
   }, [lockLeft]);
 
-  function pickDemo(u) {
-    if (!u.available) return;
-    setSelected(u);
-    setIdentifier(u.email);
-    setPassword(u.password);
+  function pickDemo(d) {
+    setSelectedRole(d.role);
+    setIdentifier(d.identifier);
+    setPassword(d.password);
     setErrors({});
   }
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
-    if (lockLeft > 0) return;
+    if (lockLeft > 0 || busy) return;
     const id = identifier.trim();
     const er = {};
     if (!id) er.identifier = "Email or phone is required.";
+    else if (id.length > 120) er.identifier = "Too long.";
     else if (!EMAIL_RE.test(id) && !PHONE_RE.test(id)) er.identifier = "Enter a valid email or a phone like 0300-1234567.";
     if (!password) er.password = "Password is required.";
     setErrors(er);
     if (Object.keys(er).length) return;
 
-    const user = DEMO_USERS.find(
-      (u) => u.available && (u.email === id.toLowerCase() || u.phone === normalizePhone(id)) && u.password === password
-    );
-    if (!user) {
-      const n = fails + 1;
+    setBusy(true);
+    try {
+      onChallenge(await post("/auth/login", { identifier: id, password }));
+    } catch (err) {
       setPassword("");
-      if (n >= MAX_LOGIN_ATTEMPTS) {
-        setFails(0);
-        setLockLeft(LOCK_SECONDS);
-        setErrors({ form: `Too many failed attempts. Try again in ${LOCK_SECONDS} seconds.` });
-      } else {
-        setFails(n);
-        // one generic message — never reveal whether the account exists
-        setErrors({ form: `Incorrect email/phone or password. ${MAX_LOGIN_ATTEMPTS - n} attempt(s) left.` });
+      if (err.status === 429) {
+        const secs = Number(err.message.match(/(\d+) seconds/)?.[1] || 60);
+        setLockLeft(secs);
       }
-      return;
+      setErrors({ form: err.message });
+    } finally {
+      setBusy(false);
     }
-    onNext(user);
   }
+
+  const roleLabel = ROLE_LABEL[selectedRole] || "User";
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
-      <div className="space-y-2 rounded-xl border border-sage-200 bg-sage-200/30 p-3.5">
-        <p className="flex items-center gap-1.5 text-xs font-semibold text-olive-400">
-          <ShieldCheck size={14} className="text-rust-400" />
-          Select Demo User Role (Phase 1 Testing):
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          {DEMO_USERS.map((u) => (
-            <button
-              key={u.id}
-              type="button"
-              onClick={() => pickDemo(u)}
-              disabled={!u.available}
-              className={`rounded-lg border p-2 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                selected.id === u.id
-                  ? "border-rust-400 bg-white font-medium text-rust-400 shadow-sm"
-                  : "border-sage-200 bg-white/60 text-olive-400 hover:bg-white"
-              }`}
-            >
-              <p className="truncate font-semibold">{u.emoji} {u.name}</p>
-              <p className="text-[10px] text-olive-400/70">Role: {u.roleLabel}{u.available ? "" : " · Phase 2"}</p>
-            </button>
-          ))}
+      {demos.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-sage-200 bg-sage-200/30 p-3.5">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-olive-400">
+            <ShieldCheck size={14} className="text-rust-400" />
+            Select Demo User Role (development only):
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {demos.map((d) => (
+              <button
+                key={d.role}
+                type="button"
+                onClick={() => pickDemo(d)}
+                className={`rounded-lg border p-2 text-left text-xs transition-colors ${
+                  selectedRole === d.role && identifier === d.identifier
+                    ? "border-rust-400 bg-white font-medium text-rust-400 shadow-sm"
+                    : "border-sage-200 bg-white/60 text-olive-400 hover:bg-white"
+                }`}
+              >
+                <p className="truncate font-semibold">{DEMO_EMOJI[d.role]} {d.name}</p>
+                <p className="text-[10px] text-olive-400/70">Role: {ROLE_LABEL[d.role]}</p>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <div>
         <Label>Email or Phone Number</Label>
@@ -276,22 +309,23 @@ function SignInForm({ onNext }) {
 
       <motion.button
         type="submit"
-        disabled={lockLeft > 0}
+        disabled={lockLeft > 0 || busy}
         whileHover={{ scale: lockLeft > 0 ? 1 : 1.01 }}
         whileTap={{ scale: lockLeft > 0 ? 1 : 0.99 }}
         className="ff-btn-primary mt-2 w-full !py-3 text-base"
       >
-        {lockLeft > 0 ? `Locked · try again in ${lockLeft}s` : `Sign In as ${selected.roleLabel}`}
+        {lockLeft > 0 ? `Locked · try again in ${lockLeft}s` : busy ? "Checking…" : demos.length ? `Sign In as ${roleLabel}` : "Sign In"}
       </motion.button>
       <p className="text-center text-xs text-olive-400/50">A one-time code will be sent to your phone after this step.</p>
     </form>
   );
 }
 
-function RegisterForm({ onNext }) {
+function RegisterForm({ onChallenge }) {
   const [f, setF] = useState({ name: "", phone: "", cnic: "", district: DISTRICTS[0], password: "", confirm: "", terms: false });
   const [doc, setDoc] = useState(null); // { url, name }
   const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => () => doc && URL.revokeObjectURL(doc.url), [doc]);
 
@@ -310,11 +344,12 @@ function RegisterForm({ onNext }) {
       return;
     }
     setErrors((x) => ({ ...x, doc: undefined }));
-    setDoc({ url: URL.createObjectURL(file), name: file.name });
+    setDoc({ url: URL.createObjectURL(file), name: file.name, file });
   }
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault();
+    if (busy) return;
     const er = {};
     if (!NAME_RE.test(f.name.trim())) er.name = "Use letters only (2–60 characters).";
     if (!PHONE_RE.test(f.phone.trim())) er.phone = "Format: 03XX-XXXXXXX";
@@ -326,7 +361,22 @@ function RegisterForm({ onNext }) {
     if (!f.terms) er.terms = "You must accept the terms.";
     setErrors(er);
     if (Object.keys(er).length) return;
-    onNext({ name: f.name.trim(), phone: normalizePhone(f.phone), district: f.district, role: "farmer", roleLabel: "Farmer" });
+    const fd = new FormData();
+    fd.append("name", f.name.trim());
+    fd.append("phone", normalizePhone(f.phone));
+    fd.append("cnic", f.cnic);
+    fd.append("district", f.district);
+    fd.append("password", f.password);
+    fd.append("cnic_photo", doc.file);
+    setBusy(true);
+    try {
+      onChallenge(await post("/auth/register", fd));
+    } catch (err) {
+      // server-side validation messages map back onto the same fields
+      setErrors({ ...err.fields, doc: err.fields?.cnic_photo, form: err.message });
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -420,8 +470,10 @@ function RegisterForm({ onNext }) {
       </label>
       <FieldError>{errors.terms}</FieldError>
 
-      <motion.button type="submit" whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} className="ff-btn-primary mt-2 w-full !py-3 text-base">
-        Submit Farmer Registration
+      {errors.form && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600" role="alert">{errors.form}</p>}
+
+      <motion.button type="submit" disabled={busy} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} className="ff-btn-primary mt-2 w-full !py-3 text-base">
+        {busy ? "Creating your account…" : "Submit Farmer Registration"}
       </motion.button>
     </form>
   );

@@ -3,24 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 
 const LEN = 6;
-const MAX_ATTEMPTS = 3;
 const RESEND_SECONDS = 30;
 
-function newCode() {
-  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
-  return String(n).padStart(LEN, "0");
-}
-
-// Interaction: 6-box OTP input with auto-advance, paste support,
-// limited attempts and a resend cooldown. The code is generated in the
-// browser and shown as a mock SMS — Phase 2 moves this to the server.
-export default function OtpStep({ phone, onVerified, onCancel }) {
-  // this step only renders after a user action, never on the server, so crypto is available
-  const [code, setCode] = useState(newCode);
+// 6-box OTP input with auto-advance and paste support. The code is generated,
+// hashed, rate-limited and checked by the server; in development the API also
+// returns it (dev_otp) so it can be shown here as a stand-in for the SMS.
+export default function OtpStep({ challenge, onVerify, onResend, onCancel }) {
   const [digits, setDigits] = useState(Array(LEN).fill(""));
-  const [attempts, setAttempts] = useState(0);
   const [cooldown, setCooldown] = useState(RESEND_SECONDS);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [locked, setLocked] = useState(false);
   const boxes = useRef([]);
 
   useEffect(() => {
@@ -29,12 +22,9 @@ export default function OtpStep({ phone, onVerified, onCancel }) {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const locked = attempts >= MAX_ATTEMPTS;
-
   function setDigit(i, v) {
     const d = v.replace(/\D/g, "");
     if (d.length > 1) {
-      // pasted full code
       const next = d.slice(0, LEN).split("");
       setDigits([...next, ...Array(LEN - next.length).fill("")]);
       boxes.current[Math.min(next.length, LEN - 1)]?.focus();
@@ -50,41 +40,49 @@ export default function OtpStep({ phone, onVerified, onCancel }) {
     if (e.key === "Backspace" && !digits[i] && i > 0) boxes.current[i - 1]?.focus();
   }
 
-  function verify(e) {
+  async function verify(e) {
     e.preventDefault();
-    if (locked) return;
-    const entered = digits.join("");
-    if (entered.length !== LEN) return setError("Enter all 6 digits.");
-    if (entered === code) return onVerified();
-    const used = attempts + 1;
-    setAttempts(used);
-    setDigits(Array(LEN).fill(""));
-    boxes.current[0]?.focus();
-    setError(used >= MAX_ATTEMPTS ? "Too many wrong codes. Request a new code." : `Wrong code. ${MAX_ATTEMPTS - used} attempt(s) left.`);
-  }
-
-  function resend() {
-    setCode(newCode());
-    setAttempts(0);
-    setDigits(Array(LEN).fill(""));
+    if (locked || busy) return;
+    const code = digits.join("");
+    if (code.length !== LEN) return setError("Enter all 6 digits.");
+    setBusy(true);
     setError("");
-    setCooldown(RESEND_SECONDS);
-    boxes.current[0]?.focus();
+    try {
+      await onVerify(code);
+    } catch (err) {
+      setError(err.message);
+      if (err.status === 429 || err.status === 400 && /expired/i.test(err.message)) setLocked(true);
+      setDigits(Array(LEN).fill(""));
+      boxes.current[0]?.focus();
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const masked = phone ? `${phone.slice(0, 4)}•••••${phone.slice(-2)}` : "";
+  async function resend() {
+    setError("");
+    try {
+      await onResend();
+      setLocked(false);
+      setDigits(Array(LEN).fill(""));
+      setCooldown(RESEND_SECONDS);
+      boxes.current[0]?.focus();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   return (
     <form onSubmit={verify} className="space-y-5">
       <div>
-        <h2 className="font-serif text-3xl">Verify your phone</h2>
-        <p className="mt-1 text-sm text-olive-300">We sent a 6-digit code to {masked}.</p>
+        <h2 className="font-serif text-3xl text-olive-400">Verify your phone</h2>
+        <p className="mt-1 text-sm text-olive-400/60">We sent a 6-digit code to {challenge.phone_hint}.</p>
       </div>
 
-      {code && (
+      {challenge.dev_otp && (
         <div className="rounded-lg border border-dashed border-olive-200 bg-olive-50 px-4 py-3 text-sm text-olive-400">
-          <span className="font-semibold">Mock SMS (dev only):</span> your FairFarm code is{" "}
-          <span className="font-mono font-bold tracking-widest">{code}</span>
+          <span className="font-semibold">Mock SMS (development only):</span> your FairFarm code is{" "}
+          <span className="font-mono font-bold tracking-widest">{challenge.dev_otp}</span>
         </div>
       )}
 
@@ -107,12 +105,14 @@ export default function OtpStep({ phone, onVerified, onCancel }) {
         ))}
       </div>
 
-      {error && <p className="text-sm text-rust-400" role="alert">{error}</p>}
+      {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
 
-      <button type="submit" className="ff-btn-primary w-full" disabled={locked}>Verify code</button>
+      <button type="submit" className="ff-btn-primary w-full" disabled={locked || busy}>
+        {busy ? "Checking…" : "Verify code"}
+      </button>
 
       <div className="flex items-center justify-between text-sm">
-        <button type="button" onClick={onCancel} className="text-olive-300 hover:text-rust-400">← Back</button>
+        <button type="button" onClick={onCancel} className="text-olive-400/70 hover:text-rust-400">← Back</button>
         <button type="button" onClick={resend} disabled={cooldown > 0} className="font-medium text-rust-400 disabled:text-neutral-300">
           {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
         </button>
