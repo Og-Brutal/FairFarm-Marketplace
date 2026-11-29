@@ -104,7 +104,16 @@ async def unhandled_error(_: Request, exc: Exception):
 
 @app.get("/health", tags=["system"])
 def health():
-    return {"status": "ok"}
+    """Liveness + database check. The frontend's outage banner and any external
+    monitor poll this; a database failure now shows up here instead of only as
+    errors on individual pages."""
+    try:
+        with dbmod.engine.connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+    except Exception:
+        log.error("Health check: database unreachable")
+        return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
+    return {"status": "ok", "database": "ok"}
 
 
 app.include_router(auth.router)

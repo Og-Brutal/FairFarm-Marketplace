@@ -4,7 +4,7 @@ from tests.conftest import login, png_bytes, register, start_registration
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json()["status"] == "ok"
 
 
 def test_login_with_otp_sets_httponly_cookie(client):

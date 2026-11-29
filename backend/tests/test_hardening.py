@@ -159,3 +159,30 @@ def test_decompression_bomb_rejected(farmer):
             "min_price": "3800", "district": "Lahore", "duration_hours": "24"}
     r = farmer.post("/listings", data=data, files={"photo": ("bomb.png", buf.getvalue(), "image/png")})
     assert r.status_code == 422
+
+
+def test_health_reports_database_status(client, monkeypatch):
+    assert client.get("/health").json() == {"status": "ok", "database": "ok"}
+    from app import db as dbmod
+
+    class Broken:
+        def connect(self):
+            raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(dbmod, "engine", Broken())
+    r = client.get("/health")
+    assert r.status_code == 503 and r.json()["database"] == "down" and "disk" not in r.text
+
+
+def test_backup_script_creates_verified_copy(tmp_path):
+    import sqlite3
+
+    from scripts.backup_db import main
+
+    db = tmp_path / "live.db"
+    with sqlite3.connect(db) as c:
+        c.execute("create table t(x)")
+        c.execute("insert into t values (42)")
+    out = main(db, tmp_path / "backups")
+    with sqlite3.connect(out) as c:
+        assert c.execute("select x from t").fetchone()[0] == 42
