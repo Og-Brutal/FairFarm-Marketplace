@@ -6,25 +6,87 @@ Farmer marketplace with price transparency. Verified farmers list crops, buyers 
 
 | Layer | Tech |
 |---|---|
-| Frontend | Next.js 16 (App Router), Tailwind CSS v4 (`frontend/`) |
-| Backend | FastAPI (`backend/`, from Phase 2) |
-| Database | SQLite (from Phase 2) |
+| Frontend | Next.js 16 (App Router), Tailwind CSS v4, framer-motion, Recharts (`frontend/`) |
+| Backend | FastAPI, SQLAlchemy 2, Pydantic v2, bcrypt, PyJWT (`backend/`) |
+| Database | SQLite (`backend/fairfarm.db`, created and seeded on first start) |
+
+The browser only talks to the Next.js origin. Next forwards `/api/*` to FastAPI, so the JWT can live in an **httpOnly, SameSite=Strict cookie** and no CORS is needed.
 
 ## Repository layout
 
 ```
 brand/      FairFarm theme tokens, logo, original project description
 frontend/   Next.js app
-docs/       Phase submissions (PHASE1.md, …)
+backend/    FastAPI app (app/), tests (tests/)
+docs/       Phase notes
 ```
 
 ## Phases
 
-- [x] **Phase 1**: Landing (old site design), Sign in/Register with OTP, protected Farmer dashboard (mock data). See [docs/PHASE1.md](docs/PHASE1.md).
-- [ ] Phase 2: FastAPI + SQLite backend, real auth (hashed passwords, OTP, JWT), RBAC
+- [x] **Phase 1**: Landing page, Sign in / Register with OTP, Farmer dashboard. See [docs/PHASE1.md](docs/PHASE1.md).
+- [x] **Phase 2**: FastAPI + SQLite backend.
+  - Auth: bcrypt passwords, server-side OTP, JWT cookie, login lockout.
+  - Roles: Farmer and Market Officer, with RBAC.
+  - Officer verification dashboard; masked personal data.
+- [ ] Phase 3: Crop Listings + Price Transparency modules on the backend
+- [ ] Phase 4: Security hardening, failure handling, more tests
 
-## Run the frontend
+## Run it locally
+
+Backend (port 8000):
+
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env   # then set JWT_SECRET
+.venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+Frontend (port 3000), in another terminal:
 
 ```bash
 cd frontend && npm install && npm run dev
 ```
+
+Open http://localhost:3000. In development the login page offers one-click demo users, served by the backend; there are no passwords in the frontend code:
+
+| User | Role | Login |
+|---|---|---|
+| Ahmed Khan | Farmer | `farmer@fairfarm.pk` / `Farmer@2026` |
+| Tariq Mahmood | Market Officer | `officer@fairfarm.pk` / `Officer@2026` |
+
+The OTP is shown on screen as a "mock SMS" (development only). To reset the data, delete `backend/fairfarm.db` and restart the backend.
+
+Run the backend tests:
+
+```bash
+cd backend && .venv/bin/python -m pytest -q
+```
+
+## API
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/health` | public | Liveness check |
+| POST | `/auth/register` | public | Multipart: name, phone, CNIC, district, password and CNIC photo. Creates a `PENDING_VERIFICATION` farmer and sends an OTP |
+| POST | `/auth/login` | public | Email/phone + password → OTP challenge. Generic error; locks for 60 s after 5 failures |
+| POST | `/auth/verify-otp` | public | Checks the code (max 3 tries, 5 min). On login, sets the JWT cookie |
+| POST | `/auth/resend-otp` | public | New code, 30 s cooldown |
+| POST | `/auth/logout` | any | Clears the cookie |
+| GET | `/auth/me` | signed in | Name, role, status, district |
+| GET | `/auth/demo-accounts` | dev only | Demo logins for the login page (404 in production) |
+| GET | `/users/me` | signed in | Own profile, phone and CNIC **masked** |
+| GET | `/officer/farmers?status=` | officer | Farmers with full CNIC/phone (others get 403) |
+| POST | `/officer/farmers/{id}/verify` · `/reject` | officer | Review a pending farmer (audited) |
+| GET | `/officer/farmers/{id}/cnic-photo` | officer | View the uploaded CNIC image (audited) |
+
+## Security controls so far
+
+- Passwords are stored as bcrypt hashes. Logins for unknown users run against a dummy hash, so response time doesn't reveal which accounts exist.
+- OTP codes are stored only as HMAC hashes. They are single-use and expire; wrong attempts and resends are limited.
+- JWT (HS256, algorithm pinned, 30 min) travels in an httpOnly + SameSite=Strict cookie. Missing, tampered, forged or `alg:none` tokens get 401.
+- Roles are checked on the server from the database (`require_role`). A farmer calling officer routes gets 403. Public registration can only create farmers.
+- Every input is validated on the server (Pydantic, unknown fields rejected). All queries go through the ORM with bound parameters. Errors never include stack traces or echo the input back.
+- Uploads: extension allow-list, 2 MB limit, a check that the file really is an image (Pillow), and random file names. CNIC images can only be opened by an officer.
+- Security headers: `nosniff`, `X-Frame-Options: DENY`, `no-referrer`, `no-store`.
+- Audit log for register, login, failed login, verify/reject and CNIC views.
