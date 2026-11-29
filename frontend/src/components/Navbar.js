@@ -137,7 +137,7 @@ export default function Navbar() {
                 </div>
               ) : (
                 <Link href="/login" className="ff-btn-primary !px-5 !py-2.5 text-sm">
-                  Sign In (Demo Roles)
+                  Sign In
                 </Link>
               )}
             </div>
@@ -215,7 +215,7 @@ export default function Navbar() {
                   </div>
                 ) : (
                   <Link href="/login" onClick={() => setMobileOpen(false)} className="ff-btn-primary w-full text-sm">
-                    Sign In (Demo Roles)
+                    Sign In
                   </Link>
                 )}
               </div>
