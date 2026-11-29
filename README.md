@@ -28,7 +28,9 @@ docs/       Phase notes
   - Auth: bcrypt passwords, server-side OTP, JWT cookie, login lockout.
   - Roles: Farmer and Market Officer, with RBAC.
   - Officer verification dashboard; masked personal data.
-- [ ] Phase 3: Crop Listings + Price Transparency modules on the backend
+- [x] **Phase 3**: two backend modules.
+  - **Crop Listings**: create with photo, sealed bid counts, cancel, ownership checks.
+  - **Price Transparency**: officer price board, append-only history, live landing-page prices.
 - [ ] Phase 4: Security hardening, failure handling, more tests
 
 ## Run it locally
@@ -79,6 +81,14 @@ cd backend && .venv/bin/python -m pytest -q
 | GET | `/officer/farmers?status=` | officer | Farmers with full CNIC/phone (others get 403) |
 | POST | `/officer/farmers/{id}/verify` · `/reject` | officer | Review a pending farmer (audited) |
 | GET | `/officer/farmers/{id}/cnic-photo` | officer | View the uploaded CNIC image (audited) |
+| POST | `/listings` | verified farmer | Multipart listing with optional photo. The deadline comes from the server clock |
+| GET | `/listings/mine` | farmer | Own listings with bid **count**; the highest bid shows only after the deadline |
+| GET | `/listings/{id}` | owner | One listing. Anyone else gets 404 (IDOR protection) |
+| POST | `/listings/{id}/cancel` | owner | Cancel an open listing that has no bids |
+| GET | `/listings/{id}/photo` | owner, officer | Listing photo |
+| POST | `/prices` | officer | Publish a reference price (PKR / 40kg). There is no edit/delete route |
+| GET | `/prices/latest` | public | Per crop: average of each district's latest price, with change % |
+| GET | `/prices/history?crop=&district=&limit=` | public | Published entries, newest first |
 
 ## Security controls so far
 
@@ -89,4 +99,7 @@ cd backend && .venv/bin/python -m pytest -q
 - Every input is validated on the server (Pydantic, unknown fields rejected). All queries go through the ORM with bound parameters. Errors never include stack traces or echo the input back.
 - Uploads: extension allow-list, 2 MB limit, a check that the file really is an image (Pillow), and random file names. CNIC images can only be opened by an officer.
 - Security headers: `nosniff`, `X-Frame-Options: DENY`, `no-referrer`, `no-store`.
-- Audit log for register, login, failed login, verify/reject and CNIC views.
+- Audit log for register, login, failed login, verify/reject, CNIC views, listing create/cancel and price publish.
+- Append-only data: SQLite triggers reject any `UPDATE`/`DELETE` on `price_entries` and `audit_log`.
+- Sealed bids: amounts never leave the server before the listing deadline; only the count does.
+- User text (listing descriptions, price notes) is stored as plain text and rendered by React as text, so it is never treated as HTML. Tests check that XSS payloads don't run.
