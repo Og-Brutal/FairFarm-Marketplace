@@ -1,5 +1,6 @@
 import { Outfit, DM_Serif_Display } from "next/font/google";
 import "./globals.css";
+import ServiceStatus from "@/components/ServiceStatus";
 
 const outfit = Outfit({
   variable: "--font-outfit",
@@ -25,7 +26,10 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${outfit.variable} ${dmSerif.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">
+        {children}
+        <ServiceStatus />
+      </body>
     </html>
   );
 }
