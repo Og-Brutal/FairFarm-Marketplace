@@ -1,0 +1,47 @@
+"""Application settings, read from environment variables / backend/.env."""
+
+import secrets
+import warnings
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    env: str = "development"  # "development" | "production"
+    database_url: str = "sqlite:///./fairfarm.db"
+
+    jwt_secret: str = ""  # REQUIRED in production; random per process in development
+    jwt_algorithm: str = "HS256"
+    jwt_minutes: int = 30
+
+    cookie_name: str = "ff_token"
+    cookie_secure: bool = False  # set true when served over HTTPS
+
+    otp_minutes: int = 5
+    otp_max_attempts: int = 3
+    otp_resend_seconds: int = 30
+
+    login_max_failures: int = 5
+    login_lock_seconds: int = 60
+
+    # dev-only seed passwords (never used in production)
+    seed_farmer_password: str = "Farmer@2026"
+    seed_officer_password: str = "Officer@2026"
+
+    @property
+    def is_dev(self) -> bool:
+        return self.env != "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    if not s.jwt_secret:
+        if not s.is_dev:
+            raise RuntimeError("JWT_SECRET must be set in production")
+        warnings.warn("JWT_SECRET not set — using a random secret; tokens reset on restart.", stacklevel=1)
+        s.jwt_secret = secrets.token_urlsafe(48)
+    return s
