@@ -34,6 +34,23 @@ def _seed_users(db: Session) -> None:
              district="Okara", role="farmer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=farmer_pw),
     ])
     db.commit()
+    _seed_buyers(db)
+
+
+def _seed_buyers(db: Session) -> None:
+    s = get_settings()
+    buyer_pw = hash_password(s.seed_buyer_password)
+    db.add_all([
+        User(name="Usman Ali", phone="03451234567", email="buyer@fairfarm.pk", cnic="35202-3344556-7",
+             district="Lahore", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
+        User(name="Sana Rafiq", phone="03111222333", email=None, cnic="34101-1122334-6",
+             district="Faisalabad", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
+        User(name="Kamran Shah", phone="03007654321", email=None, cnic="36103-5566778-9",
+             district="Multan", role="buyer", status="VERIFIED", phone_verified=True, password_hash=buyer_pw),
+        User(name="Nadia Hussain", phone="03229876543", email=None, cnic="35404-9988776-2",
+             district="Sahiwal", role="buyer", status="PENDING_VERIFICATION", phone_verified=True, password_hash=buyer_pw),
+    ])
+    db.commit()
 
 
 def _seed_prices(db: Session, officer: User) -> None:
@@ -56,22 +73,28 @@ def _seed_prices(db: Session, officer: User) -> None:
 def _seed_listings(db: Session, farmer: User) -> None:
     now = datetime.now(timezone.utc)
     rng = random.Random(7)
+    buyers = list(db.scalars(select(User).where(User.role == "buyer", User.status == "VERIFIED").order_by(User.id)))
     rows = [
-        # crop, qty, unit, grade, min_price, district, hours until deadline, status, bids, description
-        ("Wheat", 120, "40kg (maund)", "A", 3850, "Faisalabad", 26, "OPEN", 7, "Clean, dry wheat from this season. Stored in a covered godown."),
-        ("Maize", 80, "40kg (maund)", "B", 2550, "Okara", 0.8, "OPEN", 3, "Yellow maize, machine-shelled."),
-        ("Potato", 40, "100kg bag", "A", 5200, "Sahiwal", 5, "OPEN", 11, "Cardinal variety, graded and bagged."),
-        ("Cotton", 25, "40kg (maund)", "B", 8300, "Multan", -30, "SOLD", 5, "Seed cotton (phutti), hand-picked."),
-        ("Rice (Basmati)", 60, "40kg (maund)", "A", 9600, "Sheikhupura", -3, "OPEN", 0, "Super Basmati, aged six months."),
+        # crop, qty, unit, grade, min_price, district, hours until deadline, number of bids, description
+        ("Wheat", 120, "40kg (maund)", "A", 3850, "Faisalabad", 26, 2, "Clean, dry wheat from this season. Stored in a covered godown."),
+        ("Maize", 80, "40kg (maund)", "B", 2550, "Okara", 0.8, 2, "Yellow maize, machine-shelled."),
+        ("Potato", 40, "100kg bag", "A", 5200, "Sahiwal", 5, 3, "Cardinal variety, graded and bagged."),
+        ("Cotton", 25, "40kg (maund)", "B", 8300, "Multan", -30, 3, "Seed cotton (phutti), hand-picked."),
+        ("Rice (Basmati)", 60, "40kg (maund)", "A", 9600, "Sheikhupura", -3, 0, "Super Basmati, aged six months."),
     ]
-    for crop, qty, unit, grade, minp, district, hours, st, nbids, desc in rows:
+    for crop, qty, unit, grade, minp, district, hours, nbids, desc in rows:
         ends = now + timedelta(hours=hours)
         listing = Listing(farmer_id=farmer.id, crop=crop, quantity=qty, unit=unit, grade=grade, min_price=minp,
-                          district=district, description=desc, status=st, ends_at=ends,
+                          district=district, description=desc, status="OPEN", ends_at=ends,
                           created_at=min(now, ends) - timedelta(hours=48))
-        listing.bids = [Bid(amount=minp + rng.randint(0, 40) * 10) for _ in range(nbids)]
+        # buyers are ordered by id, so Usman Ali (the demo buyer) bids on every listing that has bids
+        listing.bids = [Bid(buyer_id=b.id, amount=minp + rng.randint(0, 40) * 10) for b in buyers[:nbids]]
         db.add(listing)
     db.commit()
+    # past deadlines are settled by the normal auction rules (Cotton → SOLD, Rice → EXPIRED)
+    from .bidding import close_due_listings
+
+    close_due_listings(db)
 
 
 def seed(db: Session) -> None:
@@ -79,6 +102,9 @@ def seed(db: Session) -> None:
         return
     if not db.scalar(select(func.count(User.id))):
         _seed_users(db)
+    elif not db.scalar(select(func.count(User.id)).where(User.role == "buyer")):
+        _seed_buyers(db)
+        db.commit()
     officer = db.scalar(select(User).where(User.email == "officer@fairfarm.pk"))
     farmer = db.scalar(select(User).where(User.email == "farmer@fairfarm.pk"))
     if officer and not db.scalar(select(func.count(PriceEntry.id))):

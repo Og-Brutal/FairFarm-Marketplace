@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -21,11 +21,14 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
     cnic: Mapped[str] = mapped_column(String(15), unique=True)  # 12345-1234567-1
     district: Mapped[str] = mapped_column(String(60))
-    role: Mapped[str] = mapped_column(String(20))  # farmer | officer
+    role: Mapped[str] = mapped_column(String(20))  # farmer | buyer | officer
     status: Mapped[str] = mapped_column(String(30), default="PENDING_VERIFICATION")
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     password_hash: Mapped[str] = mapped_column(String(100))
     cnic_photo: Mapped[str | None] = mapped_column(String(64), nullable=True)  # stored file name, officer-only
+    # Bumped on logout: every JWT carries the version it was issued with, so all
+    # earlier tokens (including stolen copies) stop working immediately.
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -76,25 +79,34 @@ class Listing(Base):
     district: Mapped[str] = mapped_column(String(60))
     description: Mapped[str] = mapped_column(Text, default="")
     photo: Mapped[str | None] = mapped_column(String(64), nullable=True)  # stored file name
-    status: Mapped[str] = mapped_column(String(20), default="OPEN")  # OPEN | CANCELLED | SOLD
+    # OPEN → SOLD (highest valid bid won) | EXPIRED (deadline passed, no valid bid) | CANCELLED (by farmer)
+    status: Mapped[str] = mapped_column(String(20), default="OPEN")
+    winner_bid_id: Mapped[int | None] = mapped_column(ForeignKey("bids.id", use_alter=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     farmer: Mapped[User] = relationship()
-    bids: Mapped[list["Bid"]] = relationship(back_populates="listing", cascade="all, delete-orphan")
+    bids: Mapped[list["Bid"]] = relationship(back_populates="listing", cascade="all, delete-orphan", foreign_keys="Bid.listing_id")
+    winner_bid: Mapped["Bid | None"] = relationship(foreign_keys=[winner_bid_id], post_update=True)
 
 
 class Bid(Base):
-    """Sealed bid. Amounts are never returned by the API before the listing deadline."""
+    """Sealed bid: one per buyer per listing. Other bidders' amounts are never
+    returned by the API, and nobody sees any amount before the deadline."""
 
     __tablename__ = "bids"
+    __table_args__ = (UniqueConstraint("listing_id", "buyer_id", name="one_bid_per_buyer"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
-    amount: Mapped[int] = mapped_column(Integer)
+    buyer_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)  # PKR per unit
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    listing: Mapped[Listing] = relationship(back_populates="bids")
+    listing: Mapped[Listing] = relationship(back_populates="bids", foreign_keys=[listing_id])
+    buyer: Mapped[User] = relationship()
 
 
 class PriceEntry(Base):

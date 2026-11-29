@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # dev-only seed passwords (never used in production)
     seed_farmer_password: str = "Farmer@2026"
     seed_officer_password: str = "Officer@2026"
+    seed_buyer_password: str = "Buyer@2026x"
 
     @property
     def is_dev(self) -> bool:

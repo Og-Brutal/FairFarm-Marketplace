@@ -5,7 +5,8 @@ DISTRICTS = [
     "Bahawalpur", "Sargodha", "Gujranwala", "Rahim Yar Khan", "Sheikhupura",
 ]
 
-ROLES = ("farmer", "officer")
+ROLES = ("farmer", "buyer", "officer")
+PUBLIC_ROLES = ("farmer", "buyer")  # roles anyone may register for
 STATUSES = ("PENDING_VERIFICATION", "VERIFIED", "REJECTED")
 
 CROPS = ["Wheat", "Rice (Basmati)", "Cotton", "Sugarcane", "Maize", "Potato"]
@@ -17,3 +18,5 @@ DURATIONS_HOURS = [6, 12, 24, 48, 72]
 
 # Reference prices are always PKR per 40 kg (one maund)
 PRICE_UNIT = "PKR / 40kg"
+
+MAX_BID = 10_000_000
