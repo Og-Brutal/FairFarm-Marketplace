@@ -150,3 +150,151 @@ def mask_phone(p: str) -> str:
 
 def mask_cnic(c: str) -> str:
     return f"{c[:5]}-•••••••-{c[-1]}" if len(c) == 15 else "•••"
+
+
+# ---------------- Crop listings ----------------
+
+from datetime import datetime  # noqa: E402
+
+from .constants import CROPS, DURATIONS_HOURS, GRADES, UNITS  # noqa: E402
+
+DESC_MAX = 500
+
+
+class ListingIn(Strict):
+    crop: Str
+    quantity: int
+    unit: Str
+    grade: Str
+    min_price: int
+    district: Str
+    duration_hours: int
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=DESC_MAX)] = ""
+
+    @field_validator("crop")
+    @classmethod
+    def _crop(cls, v):
+        if v not in CROPS:
+            raise ValueError("Unknown crop.")
+        return v
+
+    @field_validator("unit")
+    @classmethod
+    def _unit(cls, v):
+        if v not in UNITS:
+            raise ValueError("Unknown unit.")
+        return v
+
+    @field_validator("grade")
+    @classmethod
+    def _grade(cls, v):
+        if v not in GRADES:
+            raise ValueError("Grade must be A, B or C.")
+        return v
+
+    @field_validator("district")
+    @classmethod
+    def _district(cls, v):
+        if v not in DISTRICTS:
+            raise ValueError("Unknown district.")
+        return v
+
+    @field_validator("quantity")
+    @classmethod
+    def _qty(cls, v):
+        if not 1 <= v <= 100_000:
+            raise ValueError("Quantity must be between 1 and 100,000.")
+        return v
+
+    @field_validator("min_price")
+    @classmethod
+    def _price(cls, v):
+        if not 1 <= v <= 10_000_000:
+            raise ValueError("Minimum price must be between 1 and 10,000,000.")
+        return v
+
+    @field_validator("duration_hours")
+    @classmethod
+    def _duration(cls, v):
+        if v not in DURATIONS_HOURS:
+            raise ValueError("Choose a bidding duration from the list.")
+        return v
+
+    @field_validator("description")
+    @classmethod
+    def _desc(cls, v):
+        # plain text only; control characters are stripped (rendering is escaped by React anyway)
+        return "".join(ch for ch in v if ch == "\n" or ch >= " ")
+
+
+class ListingOut(BaseModel):
+    id: int
+    crop: str
+    quantity: int
+    unit: str
+    grade: str
+    min_price: int
+    district: str
+    description: str
+    has_photo: bool
+    status: str  # OPEN | CANCELLED | SOLD
+    ends_at: datetime
+    created_at: datetime
+    bid_count: int
+    # only filled in after the deadline (sealed until then)
+    highest_bid: int | None = None
+
+
+# ---------------- Price transparency ----------------
+
+
+class PriceIn(Strict):
+    crop: Str
+    district: Str
+    price: int
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+
+    @field_validator("crop")
+    @classmethod
+    def _crop(cls, v):
+        if v not in CROPS:
+            raise ValueError("Unknown crop.")
+        return v
+
+    @field_validator("district")
+    @classmethod
+    def _district(cls, v):
+        if v not in DISTRICTS:
+            raise ValueError("Unknown district.")
+        return v
+
+    @field_validator("price")
+    @classmethod
+    def _price(cls, v):
+        if not 50 <= v <= 1_000_000:
+            raise ValueError("Price must be between Rs 50 and Rs 1,000,000 per 40kg.")
+        return v
+
+    @field_validator("note")
+    @classmethod
+    def _note(cls, v):
+        return "".join(ch for ch in v if ch >= " ")
+
+
+class PriceOut(BaseModel):
+    id: int
+    crop: str
+    district: str
+    price: int
+    note: str
+    published_by: str
+    published_at: datetime
+
+
+class LatestPriceOut(BaseModel):
+    crop: str
+    price: int  # average of each district's latest price
+    previous: int | None
+    change_pct: float | None
+    districts: int
+    updated_at: datetime
