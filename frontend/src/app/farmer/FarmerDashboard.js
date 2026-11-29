@@ -1,12 +1,13 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { BadgeCheck, Clock, Lock } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Countdown from "@/components/Countdown";
 import AddListingModal from "./AddListingModal";
-import { consumeUserLogout, useSession } from "@/lib/session";
+import { useRoleGuard } from "@/lib/useRoleGuard";
+import { get } from "@/lib/api";
 import { clockStart, useClock } from "@/lib/useClock";
 import { REFERENCE_PRICES, SEED_LISTINGS } from "@/lib/mockData";
 
@@ -29,8 +30,8 @@ const STATUS = {
 const FILTERS = [["all", "All"], ["open", "Open"], ["ending", "Ending soon"], ["sold", "Sold"], ["ended", "Ended"]];
 
 export default function FarmerDashboard() {
-  const session = useSession();
-  const router = useRouter();
+  const session = useRoleGuard("farmer");
+  const [profile, setProfile] = useState(null);
   const now = useClock();
   // seed deadlines are stored relative and resolved against the clock start
   const [rawListings, setListings] = useState(SEED_LISTINGS);
@@ -43,13 +44,13 @@ export default function FarmerDashboard() {
   const [filter, setFilter] = useState("all");
   const [adding, setAdding] = useState(false);
 
-  // Route guard (UX only — the API will enforce access in Phase 2)
+  // The farmer's own profile comes back from the API with phone/CNIC already masked.
   useEffect(() => {
-    if (session === null) {
-      // after Logout the navbar already sends the user home
-      if (!consumeUserLogout()) router.replace("/login");
-    } else if (session && session.role !== "farmer") router.replace("/");
-  }, [session, router]);
+    if (!session) return;
+    const ctrl = new AbortController();
+    get("/users/me", { signal: ctrl.signal }).then(setProfile).catch(() => {});
+    return () => ctrl.abort();
+  }, [session]);
 
   const visible = useMemo(() => {
     if (now === null) return [];
@@ -61,7 +62,7 @@ export default function FarmerDashboard() {
     });
   }, [listings, query, filter, now]);
 
-  if (!session || session.role !== "farmer" || now === null) {
+  if (!session || now === null) {
     return <div className="flex min-h-screen items-center justify-center text-olive-300">Loading your dashboard…</div>;
   }
 
@@ -88,8 +89,39 @@ export default function FarmerDashboard() {
             <p className="text-sm text-olive-200">Farmer · {session.district}</p>
             <h1 className="font-serif text-4xl">Assalam-o-Alaikum, {session.name.split(" ")[0]}</h1>
           </div>
-          <button onClick={() => setAdding(true)} className="ff-btn-primary">+ New crop listing</button>
+          <button
+            onClick={() => setAdding(true)}
+            disabled={session.status !== "VERIFIED"}
+            title={session.status !== "VERIFIED" ? "Available once a market officer verifies your account" : undefined}
+            className="ff-btn-primary"
+          >
+            + New crop listing
+          </button>
         </div>
+
+        {session.status !== "VERIFIED" && (
+          <div className="mt-6 flex items-start gap-3 rounded-xl border border-farm-wheat bg-farm-wheat/40 px-4 py-3 text-sm text-farm-soil">
+            <Clock size={18} className="mt-0.5 shrink-0 text-rust-400" />
+            <p>
+              Your account is <b>pending verification</b>. A market officer is checking your CNIC — you can list crops once
+              you are verified.
+            </p>
+          </div>
+        )}
+
+        {profile && (
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-sage-100 bg-white px-5 py-3 text-sm">
+            <span className="flex items-center gap-1.5 font-medium text-olive-400">
+              {profile.status === "VERIFIED" ? <BadgeCheck size={16} className="text-sage-500" /> : <Clock size={16} className="text-rust-400" />}
+              {profile.status === "VERIFIED" ? "Verified farmer" : "Pending verification"}
+            </span>
+            <span className="text-olive-400/70">Phone: <span className="font-mono">{profile.phone_masked}</span></span>
+            <span className="text-olive-400/70">CNIC: <span className="font-mono">{profile.cnic_masked}</span></span>
+            <span className="flex items-center gap-1 text-xs text-olive-400/50">
+              <Lock size={12} /> Shown masked. Buyers see your contact only after an order is confirmed.
+            </span>
+          </div>
+        )}
 
         <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
           {stats.map((s) => (

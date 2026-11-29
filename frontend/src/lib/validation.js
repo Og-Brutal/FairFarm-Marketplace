@@ -38,3 +38,18 @@ export function checkImage(file) {
   if (file.size > MAX_IMAGE_BYTES) return "Image must be 2 MB or smaller.";
   return null;
 }
+
+// Display masking for personal data (CNIC / phone) — see Activity 2 "security-aware display".
+export function maskPhone(p) {
+  const d = String(p || "").replace(/\D/g, "");
+  return d.length >= 6 ? `${d.slice(0, 4)}•••••${d.slice(-2)}` : "•••";
+}
+
+export function maskCnic(c) {
+  return /^\d{5}-\d{7}-\d$/.test(c || "") ? `${c.slice(0, 5)}-•••••••-${c.slice(-1)}` : "•••";
+}
+
+export function formatPhone(p) {
+  const d = String(p || "").replace(/\D/g, "");
+  return d.length === 11 ? `${d.slice(0, 4)}-${d.slice(4)}` : d;
+}
