@@ -1,4 +1,4 @@
-"""Authentication: register, password login, phone OTP, JWT cookie, logout."""
+"""Authentication: register, password login, emailed OTP, JWT cookie, logout."""
 
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -13,8 +13,9 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import LoginThrottle, OtpChallenge, User
 from ..schemas import (
-    ChallengeOut, DemoAccount, LoginIn, MeOut, RegisterIn, ResendIn, VerifyOtpIn, VerifyResult, mask_phone,
+    ChallengeOut, DemoAccount, LoginIn, LoginOut, MeOut, RegisterIn, ResendIn, VerifyOtpIn, VerifyResult, mask_email,
 )
+from ..mailer import send_otp_email
 from ..uploads import save_image
 from ..security import (
     audit, create_access_token, get_current_user, hash_otp, hash_password, otp_matches, token_from_request,
@@ -23,7 +24,7 @@ from ..security import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-GENERIC_LOGIN_ERROR = "Incorrect email/phone or password."
+GENERIC_LOGIN_ERROR = "Incorrect email or password."
 
 
 def _now() -> datetime:
@@ -53,15 +54,15 @@ def _issue_challenge(db: Session, user: User, purpose: str) -> ChallengeOut:
         id=cid, user_id=user.id, purpose=purpose, code_hash=hash_otp(cid, code),
         expires_at=_now() + timedelta(minutes=s.otp_minutes), last_sent_at=_now(),
     ))
-    # In production the code would be sent by the SMS gateway here.
-    return ChallengeOut(challenge_id=cid, phone_hint=mask_phone(user.phone), dev_otp=code if s.is_dev else None)
+    send_otp_email(user.email, user.name, code, purpose)
+    return ChallengeOut(challenge_id=cid, sent_to=mask_email(user.email), dev_otp=code if s.is_dev else None)
 
 
 @router.post("/register", response_model=ChallengeOut, status_code=status.HTTP_201_CREATED)
 async def register(
     role: str = Form("farmer", max_length=20),
     name: str = Form(..., max_length=60),
-    phone: str = Form(..., max_length=20),
+    email: str = Form(..., max_length=120),
     cnic: str = Form(..., max_length=20),
     district: str = Form(..., max_length=60),
     password: str = Form(..., max_length=128),
@@ -69,15 +70,15 @@ async def register(
     db: Session = Depends(get_db),
 ):
     try:
-        body = RegisterIn(role=role, name=name, phone=phone, cnic=cnic, district=district, password=password)
+        body = RegisterIn(role=role, name=name, email=email, cnic=cnic, district=district, password=password)
     except ValidationError as e:
         raise RequestValidationError([{**err, "loc": ("body", *err["loc"])} for err in e.errors()])
-    exists = db.scalar(select(User.id).where(or_(User.phone == body.phone, User.cnic == body.cnic)))
+    exists = db.scalar(select(User.id).where(or_(User.cnic == body.cnic, User.email == body.email)))
     if exists:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this phone number or CNIC already exists.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email or CNIC already exists.")
     # Public sign-up can only create farmers or buyers (validated above) — never officers.
     user = User(
-        name=body.name, phone=body.phone, cnic=body.cnic, district=body.district,
+        name=body.name, email=body.email, cnic=body.cnic, district=body.district,
         role=body.role, status="PENDING_VERIFICATION", password_hash=hash_password(body.password),
         cnic_photo=await save_image(cnic_photo, "cnic"),
     )
@@ -89,11 +90,19 @@ async def register(
     return out
 
 
-@router.post("/login", response_model=ChallengeOut)
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def _start_session(response: Response, user: User) -> None:
     s = get_settings()
-    user = db.scalar(select(User).where(or_(User.email == body.identifier, User.phone == body.identifier)))
-    # Count failures per ACCOUNT, so switching between email and phone can't reset the limit.
+    response.set_cookie(
+        key=s.cookie_name, value=create_access_token(user), max_age=s.jwt_minutes * 60, path="/",
+        httponly=True, samesite="strict", secure=s.cookie_secure,
+    )
+
+
+@router.post("/login", response_model=LoginOut)
+def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
+    s = get_settings()
+    user = db.scalar(select(User).where(User.email == body.identifier))
+    # Count failures per ACCOUNT (not per spelling of the identifier).
     key = f"user:{user.id}" if user else f"id:{body.identifier}"
     throttle = db.get(LoginThrottle, key) or LoginThrottle(identifier=key, failures=0)
     locked_until = _aware(throttle.locked_until)
@@ -115,9 +124,18 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 
     if db.get(LoginThrottle, key):
         db.delete(db.get(LoginThrottle, key))
-    out = _issue_challenge(db, user, "login")
+
+    if not user.email_verified:
+        # The email was never confirmed (e.g. sign-up abandoned before the code):
+        # send a fresh verification code instead of signing in.
+        ch = _issue_challenge(db, user, "register")
+        db.commit()
+        return LoginOut(otp_required=True, **ch.model_dump())
+
+    _start_session(response, user)
+    audit(db, "login", actor=user)
     db.commit()
-    return out
+    return LoginOut(otp_required=False, user=_me(user))
 
 
 @router.post("/verify-otp", response_model=VerifyResult)
@@ -139,17 +157,12 @@ def verify_otp(body: VerifyOtpIn, response: Response, db: Session = Depends(get_
 
     ch.consumed = True
     user = ch.user
-    user.phone_verified = True
-
-    if ch.purpose == "login":
-        token = create_access_token(user)
-        response.set_cookie(
-            key=s.cookie_name, value=token, max_age=s.jwt_minutes * 60, path="/",
-            httponly=True, samesite="strict", secure=s.cookie_secure,
-        )
-        audit(db, "login", actor=user)
-    else:
-        audit(db, "phone_verified", actor=user)
+    user.email_verified = True
+    audit(db, "email_verified", actor=user)
+    # The email is now proven to belong to this person, so sign them in.
+    # (A pending account can sign in, but can't list crops or bid until an officer verifies it.)
+    _start_session(response, user)
+    audit(db, "login", actor=user)
     db.commit()
     return VerifyResult(purpose=ch.purpose, user=_me(user))
 
@@ -168,8 +181,9 @@ def resend_otp(body: ResendIn, db: Session = Depends(get_db)):
     ch.attempts = 0
     ch.last_sent_at = _now()
     ch.expires_at = _now() + timedelta(minutes=s.otp_minutes)
+    send_otp_email(ch.user.email, ch.user.name, code, ch.purpose)
     db.commit()
-    return ChallengeOut(challenge_id=ch.id, phone_hint=mask_phone(ch.user.phone), dev_otp=code if s.is_dev else None)
+    return ChallengeOut(challenge_id=ch.id, sent_to=mask_email(ch.user.email), dev_otp=code if s.is_dev else None)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

@@ -46,7 +46,7 @@ class Strict(BaseModel):
 class RegisterIn(Strict):
     role: Str = "farmer"
     name: Str
-    phone: Str
+    email: Str
     cnic: Str
     district: Str
     password: str
@@ -65,12 +65,12 @@ class RegisterIn(Strict):
             raise ValueError("Use letters only (2–60 characters).")
         return v
 
-    @field_validator("phone")
+    @field_validator("email")
     @classmethod
-    def _phone(cls, v):
-        v = normalize_phone(v)
-        if not PHONE_RE.fullmatch(v):
-            raise ValueError("Phone must look like 0300-1234567.")
+    def _email(cls, v):
+        v = v.lower()
+        if len(v) > 120 or not EMAIL_RE.fullmatch(v):
+            raise ValueError("Enter a valid email address.")
         return v
 
     @field_validator("cnic")
@@ -94,24 +94,32 @@ class RegisterIn(Strict):
 
 
 class LoginIn(Strict):
-    identifier: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=120)]
+    identifier: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=120)]  # email
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
     @field_validator("identifier")
     @classmethod
     def _identifier(cls, v):
-        if EMAIL_RE.fullmatch(v):
-            return v.lower()
-        phone = normalize_phone(v)
-        if PHONE_RE.fullmatch(phone):
-            return phone
-        raise ValueError("Enter a valid email or phone number.")
+        v = v.lower()
+        if not EMAIL_RE.fullmatch(v):
+            raise ValueError("Enter a valid email address.")
+        return v
 
 
 class ChallengeOut(BaseModel):
     challenge_id: str
-    phone_hint: str  # masked, e.g. 0300•••••67
+    sent_to: str  # masked email, e.g. ah•••@gmail.com
     dev_otp: str | None = None  # only in development (stands in for the SMS gateway)
+
+
+class LoginOut(BaseModel):
+    """Either signed in straight away, or the email still needs verifying first."""
+
+    otp_required: bool
+    user: "MeOut | None" = None
+    challenge_id: str | None = None
+    sent_to: str | None = None
+    dev_otp: str | None = None
 
 
 class VerifyOtpIn(Strict):
@@ -136,7 +144,7 @@ class VerifyResult(BaseModel):
 
 
 class ProfileOut(MeOut):
-    phone_masked: str
+    email_masked: str
     cnic_masked: str
 
 
@@ -146,7 +154,7 @@ class UserAdminOut(BaseModel):
     id: int
     role: str
     name: str
-    phone: str
+    email: str
     cnic: str
     district: str
     status: str
@@ -161,8 +169,10 @@ class DemoAccount(BaseModel):
     password: str
 
 
-def mask_phone(p: str) -> str:
-    return f"{p[:4]}•••••{p[-2:]}" if len(p) >= 6 else "•••"
+def mask_email(e: str) -> str:
+    """ahmed.khan@gmail.com → ah•••@gmail.com"""
+    local, _, domain = (e or "").partition("@")
+    return f"{local[:2]}•••@{domain}" if domain else "•••"
 
 
 def mask_cnic(c: str) -> str:
@@ -266,7 +276,7 @@ class ListingOut(BaseModel):
 
 class PartyContact(BaseModel):
     name: str
-    phone: str
+    email: str
     district: str
 
 
@@ -424,3 +434,5 @@ class LatestPriceOut(BaseModel):
 
 
 ListingOut.model_rebuild()
+
+LoginOut.model_rebuild()

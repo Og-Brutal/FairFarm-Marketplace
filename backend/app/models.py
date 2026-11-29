@@ -17,13 +17,14 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(60))
-    phone: Mapped[str] = mapped_column(String(11), unique=True, index=True)  # 03XXXXXXXXX
-    email: Mapped[str | None] = mapped_column(String(120), unique=True, index=True, nullable=True)
+    # Email is the login and contact identity (OTP codes are emailed).
+    email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(11), nullable=True)  # legacy, no longer collected
     cnic: Mapped[str] = mapped_column(String(15), unique=True)  # 12345-1234567-1
     district: Mapped[str] = mapped_column(String(60))
     role: Mapped[str] = mapped_column(String(20))  # farmer | buyer | officer
     status: Mapped[str] = mapped_column(String(30), default="PENDING_VERIFICATION")
-    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     password_hash: Mapped[str] = mapped_column(String(100))
     cnic_photo: Mapped[str | None] = mapped_column(String(64), nullable=True)  # stored file name, officer-only
     # Bumped on logout: every JWT carries the version it was issued with, so all
