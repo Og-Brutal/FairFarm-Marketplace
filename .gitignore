@@ -39,3 +39,14 @@ pnpm-debug.log*
 .vite/
 tmp/
 *.tmp
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.db
