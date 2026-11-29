@@ -1,56 +1,47 @@
 "use client";
 
-// Phase 1 mock session kept in sessionStorage (cleared when the tab closes).
-// It holds no secrets — only display info. Real JWT/OTP auth arrives in Phase 2,
-// and route protection will then be enforced by the backend, not the browser.
+// Who is signed in, as reported by the backend (GET /api/auth/me).
+// Only display info { name, role, status, district } is kept, in memory —
+// nothing goes to localStorage/sessionStorage and the JWT stays in an
+// httpOnly cookie the page can't read. The server enforces every permission;
+// this store only drives the UI.
 
 import { useSyncExternalStore } from "react";
+import { get, post } from "./api";
 
-const KEY = "ff_session";
+let user; // undefined = not loaded yet, null = signed out, object = signed in
+let loading = null;
 const listeners = new Set();
-
-// Demo accounts for the prototype (test values only, no real people).
-export const DEMO_USERS = [
-  {
-    id: "farmer",
-    name: "Ahmed Khan",
-    email: "farmer@fairfarm.pk",
-    phone: "03001234567",
-    password: "Farmer@2026",
-    role: "farmer",
-    roleLabel: "Farmer",
-    district: "Faisalabad",
-    emoji: "👨‍🌾",
-    available: true,
-  },
-  {
-    id: "officer",
-    name: "Tariq Mahmood",
-    email: "officer@fairfarm.pk",
-    phone: "03219988776",
-    password: "Officer@2026",
-    role: "officer",
-    roleLabel: "Market Officer",
-    district: "Faisalabad Market Board",
-    emoji: "🛡️",
-    available: false, // officer dashboard arrives in Phase 2
-  },
-];
-
-function read() {
-  try {
-    return sessionStorage.getItem(KEY);
-  } catch {
-    return null;
-  }
-}
 
 function emit() {
   listeners.forEach((l) => l());
 }
 
+function setUser(next) {
+  user = next;
+  emit();
+}
+
+export function refreshSession() {
+  if (!loading) {
+    loading = get("/auth/me")
+      .then((me) => setUser(me))
+      .catch(() => setUser(null))
+      .finally(() => {
+        loading = null;
+      });
+  }
+  return loading;
+}
+
+// Called right after the backend accepted the OTP and set the cookie.
+export function setSignedIn(me) {
+  loggedOutByUser = false;
+  setUser(me);
+}
+
 // True after the user clicked Logout, so protected pages don't also redirect
-// to /login while the navbar is already taking them to the home page.
+// to /login a second time while the navbar is already taking them there.
 let loggedOutByUser = false;
 // Returns true once right after Logout, then resets, so later visits to a
 // protected page while signed out still redirect to /login.
@@ -60,36 +51,25 @@ export function consumeUserLogout() {
   return v;
 }
 
-export function signIn(user) {
-  loggedOutByUser = false;
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify({ name: user.name, role: user.role, district: user.district }));
-  } catch {}
-  emit();
-}
-
-export function signOut() {
+export async function signOut() {
   loggedOutByUser = true;
   try {
-    sessionStorage.removeItem(KEY);
-  } catch {}
-  emit();
+    await post("/auth/logout");
+  } catch {
+    // even if the request fails, forget the user locally
+  }
+  setUser(null);
 }
 
 function subscribe(cb) {
   listeners.add(cb);
+  if (user === undefined) refreshSession();
   return () => listeners.delete(cb);
 }
 
-// Returns undefined during SSR / before hydration, null when signed out,
-// or the session object when signed in.
+// undefined while loading (and during SSR), null when signed out, else the user.
 export function useSession() {
-  const raw = useSyncExternalStore(subscribe, read, () => undefined);
-  if (raw === undefined) return undefined;
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  return useSyncExternalStore(subscribe, () => user, () => undefined);
 }
+
+export const homeFor = (role) => (role === "officer" ? "/officer" : "/farmer");
