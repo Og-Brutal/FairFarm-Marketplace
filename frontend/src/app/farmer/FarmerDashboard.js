@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Clock, Lock, Phone, RefreshCw, Trophy } from "lucide-react";
+import { BadgeCheck, Clock, Lock, Mail, RefreshCw, Trophy } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Countdown from "@/components/Countdown";
 import AddListingModal from "./AddListingModal";
 import EditListingModal from "./EditListingModal";
-import { formatPhone } from "@/lib/validation";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 import { useClock } from "@/lib/useClock";
 import { get, post } from "@/lib/api";
@@ -148,7 +147,7 @@ export default function FarmerDashboard() {
               {profile.status === "VERIFIED" ? <BadgeCheck size={16} className="text-sage-500" /> : <Clock size={16} className="text-rust-400" />}
               {profile.status === "VERIFIED" ? "Verified farmer" : "Pending verification"}
             </span>
-            <span className="text-olive-400/70">Phone: <span className="font-mono">{profile.phone_masked}</span></span>
+            <span className="text-olive-400/70">Email: <span className="font-mono">{profile.email_masked}</span></span>
             <span className="text-olive-400/70">CNIC: <span className="font-mono">{profile.cnic_masked}</span></span>
             <span className="flex items-center gap-1 text-xs text-olive-400/50">
               <Lock size={12} /> Shown masked. Buyers see your contact only after an order is confirmed.
@@ -279,7 +278,7 @@ function ListingCard({ l, now, ref_, onCancel, onEdit }) {
           <div className="mt-3 rounded-lg border border-sage-200 bg-sage-50 px-3 py-2 text-sm text-olive-400">
             <p className="flex items-center gap-1.5 font-semibold"><Trophy size={14} /> Sold to {l.winner.name}</p>
             <p className="mt-0.5 flex items-center gap-1.5 text-olive-400/80">
-              <Phone size={13} /> <span className="font-mono">{formatPhone(l.winner.phone)}</span> · {l.winner.district}
+              <Mail size={13} /> <a href={`mailto:${l.winner.email}`} className="underline">{l.winner.email}</a> · {l.winner.district}
             </p>
             <p className="mt-1 text-xs text-olive-400/60">Contact details are shared only between you and the winning buyer.</p>
           </div>

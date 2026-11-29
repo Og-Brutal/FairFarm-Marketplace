@@ -64,8 +64,12 @@ export default function AddListingModal({ refPrices, defaultDistrict, onClose, o
     if (!DISTRICTS.includes(f.district)) er.district = "Choose a district.";
     if (!DURATIONS.includes(Number(f.hours))) er.hours = "Choose a duration.";
     if (description.length > DESC_MAX) er.description = `Keep it under ${DESC_MAX} characters.`;
-    setErrors(er);
-    if (Object.keys(er).length) return;
+    if (Object.keys(er).length) {
+      // the form scrolls inside the modal, so also say it right above the button
+      setErrors({ ...er, form: "Please fix the highlighted fields above." });
+      return;
+    }
+    setErrors({});
 
     const fd = new FormData();
     fd.append("crop", f.crop);

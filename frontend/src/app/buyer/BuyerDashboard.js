@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Clock, Gavel, Lock, Phone, RefreshCw, Search, ShoppingBasket, Trophy } from "lucide-react";
+import { BadgeCheck, Clock, Gavel, Lock, Mail, RefreshCw, Search, ShoppingBasket, Trophy } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Countdown from "@/components/Countdown";
@@ -10,7 +10,6 @@ import { useRoleGuard } from "@/lib/useRoleGuard";
 import { useClock } from "@/lib/useClock";
 import { get } from "@/lib/api";
 import { CROPS, DISTRICTS } from "@/lib/options";
-import { formatPhone } from "@/lib/validation";
 
 const OUTCOME = {
   SEALED: { label: "Sealed — waiting for deadline", cls: "bg-sage-100 text-olive-400", Icon: Lock },
@@ -266,8 +265,8 @@ function MyBids({ bids }) {
               </p>
               {b.outcome === "WON" && b.farmer && (
                 <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-sage-50 px-3 py-2 text-sm text-olive-400">
-                  <Phone size={14} /> Contact the farmer to arrange delivery: <b>{b.farmer.name}</b> ·{" "}
-                  <span className="font-mono">{formatPhone(b.farmer.phone)}</span> · {b.farmer.district}
+                  <Mail size={14} /> Contact the farmer to arrange delivery: <b>{b.farmer.name}</b> ·{" "}
+                  <a href={`mailto:${b.farmer.email}`} className="underline">{b.farmer.email}</a> · {b.farmer.district}
                 </p>
               )}
             </div>

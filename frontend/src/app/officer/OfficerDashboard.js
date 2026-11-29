@@ -7,7 +7,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 import { get, post } from "@/lib/api";
-import { formatPhone, maskCnic, maskPhone } from "@/lib/validation";
+import { maskCnic, maskEmail } from "@/lib/validation";
 
 const TABS = [
   ["PENDING_VERIFICATION", "Pending"],
@@ -185,7 +185,7 @@ export default function OfficerDashboard() {
                 <thead className="text-xs uppercase tracking-wider text-olive-400/60">
                   <tr>
                     <th className="pb-3 font-semibold">Account</th>
-                    <th className="pb-3 font-semibold">Phone</th>
+                    <th className="pb-3 font-semibold">Email</th>
                     <th className="pb-3 font-semibold">CNIC</th>
                     <th className="pb-3 font-semibold">Document</th>
                     <th className="pb-3 font-semibold">Status</th>
@@ -204,7 +204,7 @@ export default function OfficerDashboard() {
                             <span className="capitalize">{f.role}</span> · {f.district} · joined {new Date(f.created_at).toLocaleDateString("en-PK")}
                           </p>
                         </td>
-                        <td className="py-3 font-mono text-olive-400">{show ? formatPhone(f.phone) : maskPhone(f.phone)}</td>
+                        <td className="py-3 font-mono text-olive-400">{show ? f.email : maskEmail(f.email)}</td>
                         <td className="py-3 font-mono text-olive-400">
                           <span className="inline-flex items-center gap-2">
                             {show ? f.cnic : maskCnic(f.cnic)}
