@@ -12,6 +12,7 @@ from .config import get_settings
 from . import db as dbmod
 from .db import Base, install_triggers
 from .routers import auth, listings, market, prices, users
+from .bootstrap import bootstrap
 from .seed import seed
 
 log = logging.getLogger("fairfarm")
@@ -23,6 +24,7 @@ async def lifespan(_: FastAPI):
     install_triggers(dbmod.engine)
     with dbmod.SessionLocal() as db:
         seed(db)
+        bootstrap(db, get_settings())
     yield
 
 

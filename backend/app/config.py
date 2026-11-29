@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lock_seconds: int = 60
 
+    # Optional start-up bootstrap (see app/bootstrap.py) for hosts without a shell
+    # or a persistent disk: creates this officer and, if asked, sample prices.
+    officer_email: str = ""
+    officer_password: str = ""
+    officer_cnic: str = ""
+    officer_name: str = "Market Officer"
+    officer_district: str = "Lahore"
+    seed_reference_prices: bool = False
+
     # dev-only seed passwords (never used in production)
     seed_farmer_password: str = "Farmer@2026"
     seed_officer_password: str = "Officer@2026"
