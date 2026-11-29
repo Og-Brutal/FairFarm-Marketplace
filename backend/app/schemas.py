@@ -19,7 +19,15 @@ def normalize_phone(v: str) -> str:
     return re.sub(r"\D", "", v)
 
 
+COMMON_PASSWORDS = {
+    "password@123", "password@1234", "pakistan@123", "pakistan@1234", "welcome@123", "admin@12345",
+    "qwerty@12345", "abcd@123456", "farmer@12345", "fairfarm@123", "p@ssw0rd123", "iloveyou@123",
+}
+
+
 def check_password_strength(pw: str) -> str:
+    if pw.strip().lower() in COMMON_PASSWORDS:
+        raise ValueError("This password is too common. Choose another one.")
     if not 10 <= len(pw) <= 128:
         raise ValueError("Password must be 10–128 characters.")
     if not (re.search(r"[a-z]", pw) and re.search(r"[A-Z]", pw)):

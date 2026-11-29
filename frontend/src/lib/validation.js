@@ -30,6 +30,28 @@ export function passwordScore(pw) {
   return passwordChecks(pw).filter((c) => c.ok).length; // 0..4
 }
 
+// Frequently used passwords that pass the character rules but are guessed first.
+// The server keeps the same list (backend/app/schemas.py) and is the real check.
+const COMMON = [
+  "password@123", "password@1234", "pakistan@123", "pakistan@1234", "welcome@123", "admin@12345",
+  "qwerty@12345", "abcd@123456", "farmer@12345", "fairfarm@123", "p@ssw0rd123", "iloveyou@123",
+];
+
+export function isCommonPassword(pw) {
+  return COMMON.includes(pw.trim().toLowerCase());
+}
+
+// Weak / Moderate / Strong rating shown under the password field.
+export function passwordStrength(pw) {
+  if (!pw) return { score: 0, label: "", tone: "" };
+  if (isCommonPassword(pw)) return { score: 1, label: "Weak — this is a very common password", tone: "text-rust-400" };
+  let score = passwordScore(pw);
+  if (score === 4 && pw.length >= 14) score = 5;
+  if (score <= 2) return { score, label: "Weak", tone: "text-rust-400" };
+  if (score === 3) return { score, label: "Moderate", tone: "text-rust-200" };
+  return { score, label: score === 5 ? "Strong" : "Strong enough", tone: "text-sage-500" };
+}
+
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
 

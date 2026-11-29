@@ -11,7 +11,7 @@ import { homeFor, setSignedIn, useSession } from "@/lib/session";
 import { get, post } from "@/lib/api";
 import { DISTRICTS } from "@/lib/options";
 import {
-  CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, normalizePhone, passwordChecks, passwordScore,
+  CNIC_RE, NAME_RE, PHONE_RE, checkImage, formatCnic, isCommonPassword, normalizePhone, passwordChecks, passwordScore, passwordStrength,
 } from "@/lib/validation";
 
 const ROLE_LABEL = { farmer: "Farmer", officer: "Market Officer" };
@@ -330,7 +330,8 @@ function RegisterForm({ onChallenge }) {
   useEffect(() => () => doc && URL.revokeObjectURL(doc.url), [doc]);
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
-  const score = passwordScore(f.password);
+  const strength = passwordStrength(f.password);
+  const score = isCommonPassword(f.password) ? 1 : passwordScore(f.password);
   const meter = ["bg-neutral-200", "bg-rust-300", "bg-rust-200", "bg-sage-400", "bg-sage-500"][score];
 
   function onDoc(e) {
@@ -355,7 +356,8 @@ function RegisterForm({ onChallenge }) {
     if (!PHONE_RE.test(f.phone.trim())) er.phone = "Format: 03XX-XXXXXXX";
     if (!CNIC_RE.test(f.cnic)) er.cnic = "Format: 12345-1234567-1";
     if (!DISTRICTS.includes(f.district)) er.district = "Choose your district.";
-    if (score < 4) er.password = "Password does not meet all rules.";
+    if (isCommonPassword(f.password)) er.password = "This password is too common. Choose another one.";
+    else if (score < 4) er.password = "Password does not meet all rules.";
     if (f.confirm !== f.password) er.confirm = "Passwords do not match.";
     if (!doc) er.doc = "Upload a photo of your CNIC.";
     if (!f.terms) er.terms = "You must accept the terms.";
@@ -441,6 +443,9 @@ function RegisterForm({ onChallenge }) {
             <span key={i} className={`h-1.5 flex-1 rounded-full ${i <= score ? meter : "bg-neutral-100"}`} />
           ))}
         </div>
+        {strength.label && (
+          <p className={`mt-1 text-xs font-semibold ${strength.tone}`} aria-live="polite">Password strength: {strength.label}</p>
+        )}
         <ul className="mt-2 grid grid-cols-2 gap-1 text-xs">
           {passwordChecks(f.password).map((c) => (
             <li key={c.label} className={c.ok ? "text-sage-500" : "text-olive-400/50"}>{c.ok ? "✓" : "○"} {c.label}</li>
