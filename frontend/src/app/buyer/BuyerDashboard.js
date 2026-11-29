@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, Clock, Gavel, Lock, Mail, RefreshCw, Search, ShoppingBasket, Trophy } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import Countdown from "@/components/Countdown";
+import { ListingCard, ListingDetailModal } from "@/components/ListingCard";
 import BidModal from "./BidModal";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 import { useClock } from "@/lib/useClock";
@@ -28,6 +28,7 @@ export default function BuyerDashboard() {
   const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState({ q: "", crop: "", district: "" });
   const [bidding, setBidding] = useState(null); // listing being bid on
+  const [selectedId, setSelectedId] = useState(null); // listing shown in the detail modal
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -72,6 +73,7 @@ export default function BuyerDashboard() {
   }
 
   const verified = session.status === "VERIFIED";
+  const selected = (listings || []).find((l) => l.id === selectedId) || null;
   const won = (bids || []).filter((b) => b.outcome === "WON").length;
   const sealed = (bids || []).filter((b) => b.outcome === "SEALED").length;
 
@@ -79,6 +81,7 @@ export default function BuyerDashboard() {
     setListings((list) => list.map((l) => (l.id === updated.id ? { ...l, ...updated } : l)));
     get("/market/my-bids").then(setBids).catch(() => {});
     setBidding(null);
+    setSelectedId(null);
     setToast({ kind: "ok", text: message });
   }
 
@@ -166,11 +169,14 @@ export default function BuyerDashboard() {
             ) : visible.length === 0 ? (
               <p className="mt-10 rounded-xl border border-dashed border-neutral-200 p-10 text-center text-olive-300">No open listings match.</p>
             ) : (
-              <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {visible.map((l) => (
-                  <MarketCard key={l.id} l={l} now={now} ref_={refPrices[l.crop]} canBid={verified} onBid={() => setBidding(l)} />
-                ))}
-              </div>
+              <>
+                <p className="mt-6 text-sm text-olive-200">Showing {visible.length} of {listings.length} listings</p>
+                <div className="mt-3 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {visible.map((l) => (
+                    <ListingCard key={l.id} l={{ ...l, status: "OPEN" }} now={now} refPrice={refPrices[l.crop]} tag={l.my_bid != null ? "Your bid" : null} onOpen={(x) => setSelectedId(x.id)} />
+                  ))}
+                </div>
+              </>
             )}
           </>
         ) : (
@@ -178,6 +184,25 @@ export default function BuyerDashboard() {
         )}
       </main>
       <Footer />
+
+      {selected && !bidding && (
+        <ListingDetailModal l={{ ...selected, status: "OPEN" }} now={now} refPrice={refPrices[selected.crop]} onClose={() => setSelectedId(null)}>
+          {selected.my_bid != null && (
+            <p className="rounded-xl border border-rust-100 bg-rust-50 px-4 py-3 text-sm text-rust-500">
+              <Lock size={14} className="mr-1.5 inline" /> Your sealed bid: <b>Rs. {selected.my_bid.toLocaleString("en-PK")}</b> per {selected.unit}
+            </p>
+          )}
+          <button
+            onClick={() => setBidding(selected)}
+            disabled={!verified || Date.parse(selected.ends_at) <= now}
+            title={verified ? undefined : "Available once your account is verified"}
+            className="ff-btn-primary w-full !py-3"
+          >
+            <Gavel size={16} /> {selected.my_bid != null ? "Change my bid" : "Place sealed bid"}
+          </button>
+          {!verified && <p className="text-center text-xs text-olive-200">You can bid once a market officer verifies your account.</p>}
+        </ListingDetailModal>
+      )}
 
       {bidding && (
         <BidModal listing={bidding} refPrice={refPrices[bidding.crop]} now={now} onClose={() => setBidding(null)} onSaved={onSaved} />
@@ -189,58 +214,6 @@ export default function BuyerDashboard() {
         </div>
       )}
     </>
-  );
-}
-
-function MarketCard({ l, now, ref_, canBid, onBid }) {
-  return (
-    <article className="ff-card flex flex-col overflow-hidden">
-      {l.has_photo ? (
-        // eslint-disable-next-line @next/next/no-img-element -- served by our API with an access check
-        <img src={`/api/listings/${l.id}/photo`} alt={`${l.crop} photo`} className="h-36 w-full object-cover" />
-      ) : (
-        <div className="bg-field-pattern flex h-36 items-center justify-center bg-sage-50 font-serif text-2xl text-olive-300">{l.crop}</div>
-      )}
-      <div className="flex flex-1 flex-col p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-lg font-semibold">{l.crop}</h3>
-            <p className="text-xs text-olive-200">L-{l.id} · {l.district} · Grade {l.grade} · verified farmer</p>
-          </div>
-          {l.my_bid != null && <span className="rounded-full bg-rust-50 px-2.5 py-1 text-xs font-semibold text-rust-400">Your bid</span>}
-        </div>
-        {/* farmer-written text: rendered as plain text */}
-        {l.description && <p className="mt-3 line-clamp-2 whitespace-pre-line break-words text-sm text-olive-400/70">{l.description}</p>}
-
-        <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-          <dt className="text-olive-300">Quantity</dt>
-          <dd className="text-right font-medium">{l.quantity} × {l.unit}</dd>
-          <dt className="text-olive-300">Minimum price</dt>
-          <dd className="text-right font-medium">Rs {l.min_price.toLocaleString("en-PK")}</dd>
-          {ref_ && l.unit === "40kg (maund)" && (
-            <>
-              <dt className="text-olive-300">Mandi reference</dt>
-              <dd className="text-right font-medium">Rs {ref_.price.toLocaleString("en-PK")}</dd>
-            </>
-          )}
-          {l.my_bid != null && (
-            <>
-              <dt className="text-olive-300">Your sealed bid</dt>
-              <dd className="text-right font-semibold text-rust-400">Rs {l.my_bid.toLocaleString("en-PK")}</dd>
-            </>
-          )}
-        </dl>
-
-        <div className="mt-4 flex items-center justify-between rounded-lg bg-farm-sand px-3 py-2 text-sm">
-          <span className="text-olive-300">🔒 {l.bid_count} sealed bid{l.bid_count === 1 ? "" : "s"}</span>
-          <Countdown endsAt={Date.parse(l.ends_at)} now={now} />
-        </div>
-
-        <button onClick={onBid} disabled={!canBid} title={canBid ? undefined : "Available once your account is verified"} className="ff-btn-primary mt-4 !py-2.5 text-sm">
-          <Gavel size={16} /> {l.my_bid != null ? "Change my bid" : "Place sealed bid"}
-        </button>
-      </div>
-    </article>
   );
 }
 

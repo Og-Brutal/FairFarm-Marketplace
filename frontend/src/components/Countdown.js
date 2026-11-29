@@ -6,7 +6,8 @@ function pad(n) {
 
 // Renders a deadline relative to `now`. `now` is passed in by the parent
 // (one shared 1-second ticker) instead of each card running its own timer.
-export default function Countdown({ endsAt, now }) {
+// `units` prints "02h 17m 47s" instead of "02:17:47".
+export default function Countdown({ endsAt, now, units = false, className = "" }) {
   const left = endsAt - now;
   if (left <= 0) return <span className="font-medium text-neutral-300">Bidding closed</span>;
 
@@ -16,6 +17,14 @@ export default function Countdown({ endsAt, now }) {
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
   const urgent = left < 60 * 60 * 1000;
+
+  if (units) {
+    return (
+      <span className={`font-mono font-semibold tabular-nums text-rust-400 ${className}`}>
+        {d > 0 && `${d}d `}{pad(h)}h {pad(m)}m {pad(sec)}s
+      </span>
+    );
+  }
 
   return (
     <span className={`font-mono font-semibold tabular-nums ${urgent ? "text-rust-400" : "text-olive-400"}`}>

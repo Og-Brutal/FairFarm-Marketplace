@@ -1,35 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BadgeCheck, Clock, Lock, Mail, RefreshCw, Trophy } from "lucide-react";
+import { BadgeCheck, Clock, Lock, Mail, Pencil, RefreshCw, Trophy, XCircle } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import Countdown from "@/components/Countdown";
+import { ListingCard, ListingDetailModal, listingState as statusOf } from "@/components/ListingCard";
 import AddListingModal from "./AddListingModal";
 import EditListingModal from "./EditListingModal";
 import { useRoleGuard } from "@/lib/useRoleGuard";
 import { useClock } from "@/lib/useClock";
 import { get, post } from "@/lib/api";
-
-const HOUR = 60 * 60 * 1000;
-
-function statusOf(l, now) {
-  if (l.status === "SOLD") return "sold";
-  if (l.status === "CANCELLED") return "cancelled";
-  if (l.status === "EXPIRED") return "ended";
-  const end = Date.parse(l.ends_at);
-  if (end <= now) return "ended";
-  if (end - now < 2 * HOUR) return "ending";
-  return "open";
-}
-
-const STATUS = {
-  open: { label: "Open", cls: "bg-sage-100 text-olive-400" },
-  ending: { label: "Ending soon", cls: "bg-rust-50 text-rust-400" },
-  sold: { label: "Sold", cls: "bg-olive-50 text-olive-500" },
-  ended: { label: "Ended — no valid bid", cls: "bg-neutral-100 text-olive-300" },
-  cancelled: { label: "Cancelled", cls: "bg-neutral-100 text-olive-300 line-through" },
-};
 
 const FILTERS = [["all", "All"], ["open", "Open"], ["ending", "Ending soon"], ["sold", "Sold"], ["ended", "Ended"], ["cancelled", "Cancelled"]];
 
@@ -44,6 +24,7 @@ export default function FarmerDashboard() {
   const [filter, setFilter] = useState("all");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [selectedId, setSelectedId] = useState(null); // listing shown in the detail modal
   const [toast, setToast] = useState(null);
 
   // Profile (masked), own listings and reference prices all come from the API.
@@ -87,6 +68,7 @@ export default function FarmerDashboard() {
   }
 
   const all = listings || [];
+  const selected = all.find((l) => l.id === selectedId) || null;
   const active = all.filter((l) => ["open", "ending"].includes(statusOf(l, now)));
   const stats = [
     { label: "Active listings", value: active.length },
@@ -198,12 +180,25 @@ export default function FarmerDashboard() {
             {all.length === 0 ? "You have no listings yet. Create your first one!" : "No listings match your search."}
           </p>
         ) : (
-          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((l) => <ListingCard key={l.id} l={l} now={now} ref_={refPrices[l.crop]} onCancel={cancel} onEdit={setEditing} />)}
+          <>
+          <p className="mt-6 text-sm text-olive-200">Showing {visible.length} of {all.length} listings</p>
+          <div className="mt-3 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visible.map((l) => <ListingCard key={l.id} l={l} now={now} refPrice={refPrices[l.crop]} onOpen={(x) => setSelectedId(x.id)} />)}
           </div>
+          </>
         )}
       </main>
       <Footer />
+      {selected && (
+        <ListingDetailModal l={selected} now={now} refPrice={refPrices[selected.crop]} onClose={() => setSelectedId(null)}>
+          <FarmerActions
+            l={selected}
+            now={now}
+            onEdit={() => { setSelectedId(null); setEditing(selected); }}
+            onCancel={() => cancel(selected)}
+          />
+        </ListingDetailModal>
+      )}
       {editing && (
         <EditListingModal
           listing={editing}
@@ -231,82 +226,36 @@ export default function FarmerDashboard() {
   );
 }
 
-function ListingCard({ l, now, ref_, onCancel, onEdit }) {
+// Farmer-only part of the detail modal: the buyer's contact after a sale, and edit/cancel while no bid exists.
+function FarmerActions({ l, now, onEdit, onCancel }) {
   const st = statusOf(l, now);
   const isOpen = st === "open" || st === "ending";
-
   return (
-    <article className="ff-card flex flex-col overflow-hidden">
-      {l.has_photo ? (
-        // eslint-disable-next-line @next/next/no-img-element -- served by our API with an access check
-        <img src={`/api/listings/${l.id}/photo`} alt={`${l.crop} photo`} className="h-36 w-full object-cover" />
-      ) : (
-        <div className="bg-field-pattern flex h-36 items-center justify-center bg-sage-50 font-serif text-2xl text-olive-300">{l.crop}</div>
-      )}
-      <div className="flex flex-1 flex-col p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-lg font-semibold">{l.crop}</h3>
-            <p className="text-xs text-olive-200">L-{l.id} · {l.district} · Grade {l.grade}</p>
-          </div>
-          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS[st].cls}`}>{STATUS[st].label}</span>
-        </div>
-
-        {/* user-written text is rendered as plain text (React escapes it) — never as HTML */}
-        {l.description && <p className="mt-3 line-clamp-2 whitespace-pre-line break-words text-sm text-olive-400/70">{l.description}</p>}
-
-        <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm">
-          <dt className="text-olive-300">Quantity</dt>
-          <dd className="text-right font-medium">{l.quantity} × {l.unit}</dd>
-          <dt className="text-olive-300">Your minimum</dt>
-          <dd className="text-right font-medium">Rs {l.min_price.toLocaleString("en-PK")}</dd>
-          {ref_ && l.unit === "40kg (maund)" && (
-            <>
-              <dt className="text-olive-300">Mandi reference</dt>
-              <dd className="text-right font-medium">Rs {ref_.price.toLocaleString("en-PK")}</dd>
-            </>
-          )}
-          {l.highest_bid != null && (
-            <>
-              <dt className="text-olive-300">{l.status === "SOLD" ? "Winning bid" : "Highest bid"}</dt>
-              <dd className="text-right font-semibold text-rust-400">Rs {l.highest_bid.toLocaleString("en-PK")}</dd>
-            </>
-          )}
-        </dl>
-
-        {l.winner && (
-          <div className="mt-3 rounded-lg border border-sage-200 bg-sage-50 px-3 py-2 text-sm text-olive-400">
-            <p className="flex items-center gap-1.5 font-semibold"><Trophy size={14} /> Sold to {l.winner.name}</p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-olive-400/80">
-              <Mail size={13} /> <a href={`mailto:${l.winner.email}`} className="underline">{l.winner.email}</a> · {l.winner.district}
-            </p>
-            <p className="mt-1 text-xs text-olive-400/60">Contact details are shared only between you and the winning buyer.</p>
-          </div>
-        )}
-
-        <div className="mt-4 rounded-lg bg-farm-sand px-3 py-2 text-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-olive-300">🔒 {l.bid_count} sealed bid{l.bid_count === 1 ? "" : "s"}</span>
-            {isOpen ? <Countdown endsAt={Date.parse(l.ends_at)} now={now} /> : <span className="text-olive-300">{STATUS[st].label}</span>}
-          </div>
-          <p className="mt-1 text-xs text-olive-200">
-            {isOpen
-              ? "Bid amounts stay hidden until the deadline."
-              : st === "cancelled"
-                ? "You cancelled this listing."
-                : l.bid_count
-                  ? "Bidding closed — bids are now revealed."
-                  : "No bids were placed."}
+    <>
+      {l.winner && (
+        <div className="rounded-xl border border-sage-200 bg-sage-50 px-4 py-3 text-sm text-olive-400">
+          <p className="flex items-center gap-1.5 font-semibold"><Trophy size={15} /> Sold to {l.winner.name}</p>
+          <p className="mt-1 flex items-center gap-1.5 text-olive-400/80">
+            <Mail size={14} /> <a href={`mailto:${l.winner.email}`} className="underline">{l.winner.email}</a> · {l.winner.district}
           </p>
+          <p className="mt-1 text-xs text-olive-400/60">Contact details are shared only between you and the winning buyer.</p>
         </div>
-
-        {isOpen && l.bid_count === 0 && (
-          <div className="mt-3 flex justify-end gap-4 text-xs font-medium">
-            <button onClick={() => onEdit(l)} className="text-olive-400 hover:underline">Edit</button>
-            <button onClick={() => onCancel(l)} className="text-rust-400 hover:underline">Cancel listing</button>
-          </div>
-        )}
-      </div>
-    </article>
+      )}
+      {!isOpen && !l.winner && (
+        <p className="rounded-xl bg-farm-sand/70 px-4 py-3 text-sm text-olive-300">
+          {st === "cancelled" ? "You cancelled this listing." : l.bid_count ? "Bidding closed." : "Bidding closed — no valid bid was placed."}
+        </p>
+      )}
+      {isOpen && (l.bid_count === 0 ? (
+        <div className="flex gap-3">
+          <button onClick={onEdit} className="ff-btn-outline flex-1 !py-2.5 text-sm"><Pencil size={15} /> Edit listing</button>
+          <button onClick={onCancel} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 py-2.5 text-sm font-medium text-red-600 hover:bg-red-100">
+            <XCircle size={15} /> Cancel listing
+          </button>
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-xs text-olive-200"><Lock size={13} /> Editing is locked once a buyer has bid.</p>
+      ))}
+    </>
   );
 }
