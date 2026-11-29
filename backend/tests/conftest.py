@@ -10,6 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["ENV"] = "development"
 os.environ["JWT_SECRET"] = "test-secret-" + "x" * 40
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+# Never use the real mail server from backend/.env in tests
+for _k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"):
+    os.environ[_k] = ""
 
 
 @pytest.fixture()
@@ -44,12 +47,21 @@ def client(tmp_path, monkeypatch):
 
 
 def login(client, identifier, password):
+    """Password sign-in; if the email is still unverified, finish the emailed code step."""
     r = client.post("/auth/login", json={"identifier": identifier, "password": password})
     assert r.status_code == 200, r.text
     data = r.json()
-    r = client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
-    assert r.status_code == 200, r.text
+    if data["otp_required"]:
+        r = client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
+        assert r.status_code == 200, r.text
     return r
+
+
+def start_registration(client, **overrides):
+    """Register and return the email-verification challenge (with the dev code)."""
+    r = register(client, **overrides)
+    assert r.status_code == 201, r.text
+    return r.json()
 
 
 @pytest.fixture()
@@ -76,7 +88,7 @@ def png_bytes(size=(8, 8)):
 
 def register(client, photo=None, **overrides):
     data = {
-        "name": "Zahid Iqbal", "phone": "0345-1112223", "cnic": "35202-7654321-3",
+        "name": "Zahid Iqbal", "email": "zahid@example.pk", "cnic": "35202-7654321-3",
         "district": "Lahore", "password": "Strong@Pass1", **overrides,
     }
     files = {"cnic_photo": photo or ("cnic.png", png_bytes(), "image/png")}

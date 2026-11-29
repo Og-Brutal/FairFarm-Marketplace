@@ -1,6 +1,6 @@
 import jwt
 
-from tests.conftest import login, png_bytes, register
+from tests.conftest import login, png_bytes, register, start_registration
 
 
 def test_health(client):
@@ -15,8 +15,8 @@ def test_login_with_otp_sets_httponly_cookie(client):
     assert client.get("/auth/me").json()["name"] == "Ahmed Khan"
 
 
-def test_login_by_phone_number(client):
-    login(client, "0300-1234567", "Farmer@2026")
+def test_login_email_is_case_insensitive(client):
+    login(client, "Farmer@FairFarm.pk", "Farmer@2026")
     assert client.get("/auth/me").status_code == 200
 
 
@@ -40,8 +40,15 @@ def test_sql_injection_in_login_is_just_a_failed_login(client):
     assert client.get("/auth/me").status_code == 401
 
 
+def test_verified_user_signs_in_with_password_only(client):
+    r = client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "Farmer@2026"})
+    assert r.status_code == 200 and r.json()["otp_required"] is False and r.json()["challenge_id"] is None
+    assert "ff_token=" in r.headers["set-cookie"]
+    assert client.get("/auth/me").json()["name"] == "Ahmed Khan"
+
+
 def test_wrong_otp_limited_attempts(client):
-    data = client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "Farmer@2026"}).json()
+    data = start_registration(client)
     wrong = "000000" if data["dev_otp"] != "000000" else "111111"
     codes = [client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": wrong}).status_code for _ in range(3)]
     assert codes == [400, 400, 429]
@@ -51,7 +58,7 @@ def test_wrong_otp_limited_attempts(client):
 
 
 def test_otp_cannot_be_reused(client):
-    data = client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "Farmer@2026"}).json()
+    data = start_registration(client)
     body = {"challenge_id": data["challenge_id"], "code": data["dev_otp"]}
     assert client.post("/auth/verify-otp", json=body).status_code == 200
     assert client.post("/auth/verify-otp", json=body).status_code == 400
@@ -92,22 +99,24 @@ def test_register_creates_pending_farmer_and_ignores_role(client):
     r = register(client)
     assert r.status_code == 201, r.text
     data = r.json()
+    # registering alone does not sign you in — the email must be confirmed first
+    assert client.get("/auth/me").status_code == 401
     v = client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
     assert v.json()["purpose"] == "register"
     assert v.json()["user"] == {"name": "Zahid Iqbal", "role": "farmer", "status": "PENDING_VERIFICATION", "district": "Lahore"}
-    # registering does not log you in
-    assert client.get("/auth/me").status_code == 401
+    # a confirmed email signs the (still pending) account in
+    assert client.get("/auth/me").json()["status"] == "PENDING_VERIFICATION"
 
 
 def test_register_validation(client):
-    r = register(client, name="<script>", phone="12345", cnic="123", district="Mars", password="weak")
+    r = register(client, name="<script>", email="not-an-email", cnic="123", district="Mars", password="weak")
     assert r.status_code == 422
-    assert set(r.json()["fields"]) == {"name", "phone", "cnic", "district", "password"}
+    assert set(r.json()["fields"]) == {"name", "email", "cnic", "district", "password"}
     assert "<script>" not in r.text  # input is not echoed back
 
 
 def test_duplicate_registration_rejected(client):
-    assert register(client, phone="03001234567", cnic="35202-0000000-0").status_code == 409
+    assert register(client, cnic="35202-1234567-1")  # Ahmed Khan's CNIC.status_code == 409
 
 
 def test_register_rejects_bad_files(client):
@@ -119,3 +128,37 @@ def test_register_rejects_bad_files(client):
     big = b"\x89PNG" + b"0" * (2 * 1024 * 1024 + 10)
     r = register(client, photo=("big.png", big, "image/png"))
     assert r.status_code == 422 and "2 MB" in r.json()["detail"]
+
+
+def test_register_with_email_then_login_by_email(client):
+    data = register(client, email="Zahid@Example.PK").json()
+    client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
+    login(client, "zahid@example.pk", "Strong@Pass1")
+    assert client.get("/auth/me").json()["name"] == "Zahid Iqbal"
+
+
+def test_duplicate_email_rejected(client):
+    assert register(client, email="farmer@fairfarm.pk", cnic="35202-9990001-1").status_code == 409
+
+
+def test_phone_login_no_longer_accepted(client):
+    r = client.post("/auth/login", json={"identifier": "0300-1234567", "password": "Farmer@2026"})
+    assert r.status_code == 422
+
+
+def test_otp_challenge_reports_masked_email(client):
+    assert start_registration(client)["sent_to"] == "za•••@example.pk"
+
+
+def test_unverified_email_gets_a_new_code_at_login(client):
+    start_registration(client)  # abandoned: the code is never entered
+    r = client.post("/auth/login", json={"identifier": "zahid@example.pk", "password": "Strong@Pass1"})
+    data = r.json()
+    assert data["otp_required"] is True and data["user"] is None and "set-cookie" not in r.headers
+    assert client.get("/auth/me").status_code == 401
+    client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
+    assert client.get("/auth/me").status_code == 200
+    # from now on, the password alone is enough
+    client.post("/auth/logout")
+    client.cookies.clear()
+    assert client.post("/auth/login", json={"identifier": "zahid@example.pk", "password": "Strong@Pass1"}).json()["otp_required"] is False

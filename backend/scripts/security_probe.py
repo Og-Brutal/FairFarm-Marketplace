@@ -18,7 +18,7 @@ from PIL import Image
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
 FARMER = ("farmer@fairfarm.pk", "Farmer@2026")
 OFFICER = ("officer@fairfarm.pk", "Officer@2026")
-PENDING = ("0301-9876543", "Farmer@2026")  # Mohammad Rashid (seeded as pending)
+PENDING = ("rashid@fairfarm.pk", "Farmer@2026")  # Mohammad Rashid (seeded as pending)
 
 results = []
 
@@ -31,9 +31,10 @@ def login(identifier, password):
     c = httpx.Client(base_url=BASE, timeout=20)
     r = c.post("/auth/login", json={"identifier": identifier, "password": password})
     r.raise_for_status()
-    ch = r.json()
-    v = c.post("/auth/verify-otp", json={"challenge_id": ch["challenge_id"], "code": ch["dev_otp"]})
-    v.raise_for_status()
+    data = r.json()
+    if data["otp_required"]:  # only accounts whose email is not yet verified
+        v = c.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
+        v.raise_for_status()
     return c
 
 
@@ -126,18 +127,20 @@ def main():
         farmer.post(f"/listings/{created_id}/cancel")
 
     me = farmer.get("/users/me").json()
-    leaked = [k for k in ("phone", "cnic", "password_hash", "cnic_photo") if k in me]
-    record("Exposure", "Own profile response", "only masked phone/CNIC", leaked or "masked only", not leaked)
+    leaked = [k for k in ("email", "cnic", "password_hash", "cnic_photo") if k in me]
+    record("Exposure", "Own profile response", "only masked email/CNIC", leaked or "masked only", not leaked)
     r = anon.post("/auth/login", json={"identifier": FARMER[0], "password": FARMER[1]})
-    leaked = [k for k in r.json() if k not in ("challenge_id", "phone_hint", "dev_otp")]
+    body = r.json()
+    leaked = [k for k in body if k not in ("otp_required", "user", "challenge_id", "sent_to", "dev_otp")]
+    leaked += [k for k in (body.get("user") or {}) if k not in ("name", "role", "status", "district")]
     record("Exposure", "Login response fields", "no account data", leaked or "none", not leaked)
 
-    # brute force: switching between email and phone must not reset the counter
-    probe = ("officer@fairfarm.pk", "03219988776")
+    # brute force: changing the email's letter case must not reset the counter
+    probe = ("officer@fairfarm.pk", "OFFICER@FairFarm.pk")
     for _ in range(5):
         anon.post("/auth/login", json={"identifier": probe[0], "password": "wrong-pass"})
     r = anon.post("/auth/login", json={"identifier": probe[1], "password": "wrong-pass"})
-    record("Brute force", "6th wrong password via phone after 5 via email", "429 locked", r.status_code, r.status_code == 429)
+    record("Brute force", "6th wrong password, email in other case", "429 locked", r.status_code, r.status_code == 429)
 
     # ---------------- report ----------------
     w = [8, 46, 26, 22, 4]

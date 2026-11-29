@@ -3,9 +3,9 @@ from tests.conftest import login, register
 
 def test_farmer_profile_is_masked(farmer):
     p = farmer.get("/users/me").json()
-    assert p["phone_masked"] == "0300•••••67"
+    assert p["email_masked"] == "fa•••@fairfarm.pk"
     assert p["cnic_masked"] == "35202-•••••••-1"
-    assert "phone" not in p and "cnic" not in p
+    assert "email" not in p and "cnic" not in p
 
 
 def test_farmer_cannot_use_officer_routes(farmer):
@@ -39,7 +39,7 @@ def test_rejected_farmer_cannot_log_in(officer, client):
     officer.post(f"/officer/users/{bilal['id']}/reject")
     officer.post("/auth/logout")
     client.cookies.clear()
-    r = client.post("/auth/login", json={"identifier": "0333-4567890", "password": "Farmer@2026"})
+    r = client.post("/auth/login", json={"identifier": "bilal@fairfarm.pk", "password": "Farmer@2026"})
     assert r.status_code == 401
 
 

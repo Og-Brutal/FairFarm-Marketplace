@@ -20,7 +20,7 @@ def test_seeded_listings_show_bid_count_but_not_amounts(farmer):
     assert open_wheat["bid_count"] == 2 and open_wheat["highest_bid"] is None and open_wheat["winner"] is None  # sealed
     sold_cotton = next(r for r in rows if r["crop"] == "Cotton")
     assert sold_cotton["status"] == "SOLD" and sold_cotton["highest_bid"] >= 8300  # revealed after deadline
-    assert sold_cotton["winner"]["phone"].startswith("03")  # buyer contact released after the sale
+    assert sold_cotton["winner"]["email"].endswith("@fairfarm.pk")  # buyer contact released after the sale
     rice = next(r for r in rows if r["crop"] == "Rice (Basmati)")
     assert rice["status"] == "EXPIRED" and rice["highest_bid"] is None
 
@@ -67,7 +67,7 @@ def test_officer_and_anonymous_cannot_create(officer):
 
 
 def test_pending_farmer_cannot_create(client):
-    login(client, "0301-9876543", "Farmer@2026")  # Mohammad Rashid, pending
+    login(client, "rashid@fairfarm.pk", "Farmer@2026")  # Mohammad Rashid, pending
     r = create(client)
     assert r.status_code == 403 and "verified" in r.json()["detail"]
 
@@ -81,7 +81,7 @@ def test_idor_other_farmers_listing_is_404(client):
     client.post(f"/officer/users/{zahid['id']}/verify")
     client.post("/auth/logout")
     client.cookies.clear()
-    login(client, "0345-1112223", "Strong@Pass1")
+    login(client, "zahid@example.pk", "Strong@Pass1")
     for listing_id in (1, 2, 3):
         assert client.get(f"/listings/{listing_id}").status_code == 404
         assert client.post(f"/listings/{listing_id}/cancel").status_code == 404

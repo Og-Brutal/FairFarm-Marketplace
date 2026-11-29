@@ -6,7 +6,7 @@ from tests.conftest import register, switch_user
 
 FARMER = ("farmer@fairfarm.pk", "Farmer@2026")
 BUYER = ("buyer@fairfarm.pk", "Buyer@2026x")
-SANA = ("0311-1222333", "Buyer@2026x")
+SANA = ("sana@fairfarm.pk", "Buyer@2026x")
 OFFICER = ("officer@fairfarm.pk", "Officer@2026")
 
 
@@ -60,11 +60,11 @@ def test_bidding_after_deadline_is_rejected(buyer):
 
 
 def test_only_verified_buyers_can_bid(client):
-    data = register(client, role="buyer", name="New Trader", phone="0346-5554443", cnic="35202-1112223-4").json()
+    data = register(client, role="buyer", name="New Trader", email="trader@example.pk", cnic="35202-1112223-4").json()
     client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
     from tests.conftest import login
 
-    login(client, "0346-5554443", "Strong@Pass1")
+    login(client, "trader@example.pk", "Strong@Pass1")
     wheat = open_listing(client)
     r = client.put(f"/market/listings/{wheat['id']}/bid", json={"amount": wheat["min_price"]})
     assert r.status_code == 403 and "verified" in r.json()["detail"]
@@ -98,11 +98,11 @@ def test_highest_valid_bid_wins_and_contacts_are_released(buyer):
     expire(potato["id"])
 
     won = next(b for b in buyer.get("/market/my-bids").json() if b["listing_id"] == potato["id"])
-    assert won["outcome"] == "WON" and won["farmer"]["name"] == "Ahmed Khan" and won["farmer"]["phone"] == "03001234567"
+    assert won["outcome"] == "WON" and won["farmer"]["name"] == "Ahmed Khan" and won["farmer"]["email"] == "farmer@fairfarm.pk"
 
     switch_user(buyer, *SANA)
     lost = next(b for b in buyer.get("/market/my-bids").json() if b["listing_id"] == potato["id"])
-    assert lost["outcome"] == "LOST" and lost["farmer"] is None  # losers never get the farmer's phone
+    assert lost["outcome"] == "LOST" and lost["farmer"] is None  # losers never get the farmer's contact
 
     switch_user(buyer, *FARMER)
     sold = next(l for l in buyer.get("/listings/mine").json() if l["id"] == potato["id"])
@@ -128,7 +128,7 @@ def test_edit_listing_rules(farmer):
 
 
 def test_buyer_can_register_and_officer_can_verify(client):
-    data = register(client, role="buyer", name="Hamza Traders", phone="0333-1110000", cnic="35202-5550001-1").json()
+    data = register(client, role="buyer", name="Hamza Traders", email="hamza@example.pk", cnic="35202-5550001-1").json()
     v = client.post("/auth/verify-otp", json={"challenge_id": data["challenge_id"], "code": data["dev_otp"]})
     assert v.json()["user"]["role"] == "buyer"
     from tests.conftest import login

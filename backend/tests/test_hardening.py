@@ -70,7 +70,7 @@ def test_production_hides_demo_accounts_and_dev_otp(client, monkeypatch):
     from app.config import Settings
     from app.routers import auth
 
-    prod = Settings(env="production", jwt_secret="x" * 48)
+    prod = Settings(_env_file=None, env="production", jwt_secret="x" * 48)
     monkeypatch.setattr(auth, "get_settings", lambda: prod)
     assert client.get("/auth/demo-accounts").status_code == 404
     r = client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "Farmer@2026"})
@@ -121,7 +121,7 @@ def test_token_without_version_is_rejected(client):
 def test_lockout_counts_per_account_not_per_identifier(client):
     for _ in range(5):
         client.post("/auth/login", json={"identifier": "farmer@fairfarm.pk", "password": "wrong-pass"})
-    r = client.post("/auth/login", json={"identifier": "0300-1234567", "password": "Farmer@2026"})
+    r = client.post("/auth/login", json={"identifier": "FARMER@fairfarm.pk", "password": "Farmer@2026"})
     assert r.status_code == 429
 
 
