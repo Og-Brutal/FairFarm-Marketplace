@@ -51,3 +51,6 @@ __pycache__/
 .venv/
 *.db
 .claude
+# Backend runtime files
+backend/uploads/
+backend/.env
