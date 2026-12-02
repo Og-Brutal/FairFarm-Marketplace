@@ -19,8 +19,24 @@ from app import db as dbmod  # noqa: E402
 from app.bootstrap import bootstrap  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import Base, install_triggers, upgrade_schema  # noqa: E402
-from app.main import app  # noqa: E402,F401  (the ASGI app Vercel serves)
+from app.main import app as fastapi_app  # noqa: E402
 from app.seed import seed  # noqa: E402
+
+# No backend route starts with /api, so a leading "/api/index" (Vercel's
+# rewrite target) or "/api" (a BACKEND_URL that ends in /api) is stripped
+# before FastAPI routes the request. Without this, every call is a 404.
+_PREFIXES = ("/api/index", "/api")
+
+
+async def app(scope, receive, send):  # the ASGI app Vercel serves
+    if scope["type"] in ("http", "websocket"):
+        path = scope.get("path", "")
+        for p in _PREFIXES:
+            if path == p or path.startswith(p + "/"):
+                path = path[len(p):] or "/"
+                scope = {**scope, "path": path, "raw_path": path.encode()}
+                break
+    await fastapi_app(scope, receive, send)
 
 # Serverless platforms may not run ASGI lifespan events, so prepare the
 # database here as well. Every step is idempotent.
