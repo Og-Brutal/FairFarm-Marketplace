@@ -1,7 +1,6 @@
-"""Vercel entrypoint for the FairFarm API (Vercel project Root Directory = backend).
-
-Vercel runs this file as a Python serverless function and serves the ASGI
-`app` below; vercel.json sends every path here.
+"""Vercel entrypoint for the FairFarm API (Vercel project Root Directory = backend,
+Framework Preset = FastAPI). Vercel finds the ASGI `app` in this file and sends
+every path to it unchanged.
 
 Only /tmp is writable on Vercel, so set DATABASE_URL=sqlite:////tmp/fairfarm.db
 and UPLOAD_DIR=/tmp/uploads. /tmp is wiped when an instance goes cold, and each
@@ -13,7 +12,7 @@ price board on every cold start.
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[0]))
 
 from app import db as dbmod  # noqa: E402
 from app.bootstrap import bootstrap  # noqa: E402
