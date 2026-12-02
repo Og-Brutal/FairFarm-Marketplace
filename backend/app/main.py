@@ -105,6 +105,12 @@ async def unhandled_error(_: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong. Please try again."}, status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@app.get("/", tags=["system"])
+def root():
+    # A plain landing response, so opening the API's base URL isn't a bare 404.
+    return {"service": "FairFarm API", "status": "running", "health": "/health"}
+
+
 @app.get("/health", tags=["system"])
 def health():
     """Liveness + database check. The frontend's outage banner and any external
