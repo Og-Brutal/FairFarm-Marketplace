@@ -116,7 +116,11 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
         throttle.failures = (throttle.failures or 0) + 1
         if throttle.failures >= s.login_max_failures:
             throttle.failures = 0
-            throttle.locked_until = _now() + timedelta(seconds=s.login_lock_seconds)
+            # each lock on this account lasts longer than the previous one
+            throttle.lock_count = (throttle.lock_count or 0) + 1
+            steps = s.login_lock_steps or [s.login_lock_seconds]
+            seconds = steps[min(throttle.lock_count - 1, len(steps) - 1)]
+            throttle.locked_until = _now() + timedelta(seconds=seconds)
         db.merge(throttle)
         audit(db, "login_failed", target=f"id:{body.identifier[:4]}…")
         db.commit()

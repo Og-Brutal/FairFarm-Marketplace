@@ -57,3 +57,13 @@ def install_triggers(bind) -> None:
     with bind.begin() as conn:
         for sql in APPEND_ONLY_TRIGGERS:
             conn.execute(text(sql))
+
+
+def upgrade_schema(bind) -> None:
+    """Add columns introduced after a database was created (create_all never alters tables)."""
+    from sqlalchemy import inspect, text
+
+    cols = {c["name"] for c in inspect(bind).get_columns("login_throttle")}
+    if "lock_count" not in cols:
+        with bind.begin() as conn:
+            conn.execute(text("ALTER TABLE login_throttle ADD COLUMN lock_count INTEGER DEFAULT 0"))

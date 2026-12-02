@@ -54,6 +54,8 @@ class LoginThrottle(Base):
     identifier: Mapped[str] = mapped_column(String(120), primary_key=True)
     failures: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # how many times this account has been locked — each lock lasts longer than the last
+    lock_count: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class AuditLog(Base):

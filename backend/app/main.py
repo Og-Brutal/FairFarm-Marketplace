@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import get_settings
 from . import db as dbmod
-from .db import Base, install_triggers
+from .db import Base, install_triggers, upgrade_schema
 from .routers import auth, listings, market, prices, users
 from .bootstrap import bootstrap
 from .seed import seed
@@ -22,6 +22,7 @@ log = logging.getLogger("fairfarm")
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(dbmod.engine)
     install_triggers(dbmod.engine)
+    upgrade_schema(dbmod.engine)
     with dbmod.SessionLocal() as db:
         seed(db)
         bootstrap(db, get_settings())

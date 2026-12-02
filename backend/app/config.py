@@ -37,7 +37,11 @@ class Settings(BaseSettings):
     otp_resend_seconds: int = 30
 
     login_max_failures: int = 5
-    login_lock_seconds: int = 60
+    login_lock_seconds: int = 60  # first lock
+    # Progressive lockout: each further lock on the same account lasts longer,
+    # so a sustained guessing attack slows to a crawl while a genuine user who
+    # mistyped once only waits 60 s (a successful login clears the counter).
+    login_lock_steps: list[int] = [60, 300, 900, 3600]  # 1 min → 5 min → 15 min → 1 hr
 
     # Optional start-up bootstrap (see app/bootstrap.py) for hosts without a shell
     # or a persistent disk: creates this officer and, if asked, sample prices.
